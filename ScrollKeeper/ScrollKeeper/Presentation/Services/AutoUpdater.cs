@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using ScrollKeeper.Presentation.Services.Notifications;
 using ScrollKeeper.Presentation.Services.Toasts;
@@ -233,12 +234,14 @@ public sealed partial class AutoUpdater(
             ? "Application will restart in 1 second"
             : $"Application will restart in {seconds} seconds";
 
+    // CryptographicException: the embedded update public key is unusable, so nothing can be verified or installed.
     private static bool IsCheckError(Exception ex) =>
-        ex is HttpRequestException or OperationCanceledException or JsonException or IOException;
+        ex is HttpRequestException or OperationCanceledException or JsonException or IOException
+            or CryptographicException;
 
     private static bool IsInstallError(Exception ex) =>
         ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException
-            or Win32Exception;
+            or Win32Exception or CryptographicException;
 
     private static string Describe(Exception ex) =>
         ex is OperationCanceledException ? "The request timed out." : ex.Message;

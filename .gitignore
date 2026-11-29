@@ -59,3 +59,7 @@ nunit-*.xml
 # ScrollKeeper release outputs (dotnet publish / Inno Setup / nuget pack)
 publish/
 dist/
+
+# Update signing: the private key (UPDATE_SIGNING_KEY) must never be committed.
+update-signing-key*
+*.sig

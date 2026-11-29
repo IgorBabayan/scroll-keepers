@@ -42,4 +42,17 @@
         <AvaloniaResource Include="Assets\**" />
     </ItemGroup>
 
+    <PropertyGroup>
+        <!--
+          Public key that verifies the signatures of downloaded updates (UPDATE_PUBLIC_KEY).
+          The release workflow passes -p:UpdatePublicKeyFile=<file>; a local build picks up update-public-key.pem
+          next to this file if it exists. Without a key the app accepts unsigned updates (development builds).
+        -->
+        <UpdatePublicKeyFile Condition="'$(UpdatePublicKeyFile)' == ''">$(MSBuildProjectDirectory)/update-public-key.pem</UpdatePublicKeyFile>
+    </PropertyGroup>
+
+    <ItemGroup Condition="Exists('$(UpdatePublicKeyFile)')">
+        <EmbeddedResource Include="$(UpdatePublicKeyFile)" LogicalName="ScrollKeeper.UpdatePublicKey.pem" Link="update-public-key.pem" />
+    </ItemGroup>
+
 </Project>
