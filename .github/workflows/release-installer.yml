@@ -6,6 +6,10 @@ name: Release - installers
 #     reads it and picks the file for its platform),
 #   - the Windows installer as the "ScrollKeeper" package in GitHub Packages (shown in the repo's "Packages" panel).
 # Opening or updating a pull request into `release` does not start a build, so a merge produces exactly one run.
+# Update signing: every published file gets a detached signature `<file>.sig` made with the UPDATE_SIGNING_KEY
+# secret, and every app build embeds UPDATE_PUBLIC_KEY (secret or variable) to verify the updates it downloads.
+# Both are required; the run fails before publishing anything if either is missing or they do not match.
+# See installer/update-signing.sh for creating the key pair.
 # The unit tests run first on Windows, Linux and macOS; nothing is built or published unless all of them pass.
 on:
   push:
@@ -84,6 +88,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Version: $version"
 
+      - name: Embed the update public key
+        shell: bash
+        env:
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
+        run: |
+          bash installer/update-signing.sh public-key "$RUNNER_TEMP/update-public-key.pem"
+          echo "UPDATE_PUBLIC_KEY_FILE=$RUNNER_TEMP/update-public-key.pem" >> "$GITHUB_ENV"
+
       - name: Publish (self-contained)
         run: >
           dotnet publish ${{ env.PROJECT }}
@@ -92,6 +104,7 @@ jobs:
           --self-contained true
           -p:Version=${{ steps.version.outputs.version }}
           -p:DebugType=none
+          "-p:UpdatePublicKeyFile=${{ env.UPDATE_PUBLIC_KEY_FILE }}"
           -o publish/${{ matrix.rid }}
 
       - name: Package
@@ -132,6 +145,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Version: $version"
 
+      - name: Embed the update public key
+        shell: bash
+        env:
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
+        run: |
+          bash installer/update-signing.sh public-key "$RUNNER_TEMP/update-public-key.pem"
+          echo "UPDATE_PUBLIC_KEY_FILE=$RUNNER_TEMP/update-public-key.pem" >> "$GITHUB_ENV"
+
       - name: Publish (self-contained)
         run: >
           dotnet publish ${{ env.PROJECT }}
@@ -140,6 +161,7 @@ jobs:
           --self-contained true
           -p:Version=${{ steps.version.outputs.version }}
           -p:DebugType=none
+          "-p:UpdatePublicKeyFile=${{ env.UPDATE_PUBLIC_KEY_FILE }}"
           -o publish/${{ matrix.rid }}
 
       - name: Build the app bundle
@@ -179,6 +201,14 @@ jobs:
           "tag=v$version"    >> $env:GITHUB_OUTPUT
           Write-Host "Version: $version"
 
+      - name: Embed the update public key
+        shell: bash
+        env:
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
+        run: |
+          bash installer/update-signing.sh public-key "$RUNNER_TEMP/update-public-key.pem"
+          echo "UPDATE_PUBLIC_KEY_FILE=$RUNNER_TEMP/update-public-key.pem" >> "$GITHUB_ENV"
+
       - name: Restore
         run: dotnet restore ${{ env.PROJECT }} -r ${{ env.RUNTIME }}
 
@@ -191,6 +221,7 @@ jobs:
           --no-restore
           -p:Version=${{ steps.version.outputs.version }}
           -p:DebugType=none
+          "-p:UpdatePublicKeyFile=${{ env.UPDATE_PUBLIC_KEY_FILE }}"
           -o publish
 
       - name: Install Inno Setup
@@ -232,6 +263,13 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Sign the release files
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
+        run: bash installer/update-signing.sh sign dist/*.exe dist/*.tar.gz dist/*.zip
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -244,12 +282,15 @@ jobs:
             - **Windows**: `ScrollKeeper-Setup-${{ steps.version.outputs.version }}.exe` (installs and updates itself).
             - **Linux**: `ScrollKeeper-${{ steps.version.outputs.version }}-linux-x64.tar.gz` (or `-linux-arm64`): extract it and run `./install.sh`, or start `ScrollKeeper` directly.
             - **macOS**: `ScrollKeeper-${{ steps.version.outputs.version }}-osx-arm64.zip` (Apple Silicon) or `-osx-x64.zip` (Intel): unzip and move *Scroll Keeper* to Applications. The app is not notarized: on the first start, right-click it and choose *Open* (or run `xattr -dr com.apple.quarantine "/Applications/Scroll Keeper.app"`).
+
+            Every file has a detached signature (`<file>.sig`, ECDSA/RSA over SHA-256) that the app checks before installing an update.
           generate_release_notes: true
           make_latest: true
           files: |
             dist/*.exe
             dist/*.tar.gz
             dist/*.zip
+            dist/*.sig
           fail_on_unmatched_files: true
 
       - name: Setup NuGet

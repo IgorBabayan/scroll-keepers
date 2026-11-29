@@ -14,12 +14,17 @@ namespace ScrollKeeper.Services.Updates;
 /// The release carries the Windows installer and the Linux / macOS packages; each platform picks its own asset.
 /// Only the Windows installer can update the app in place; on Linux and macOS a new version is announced and
 /// downloaded from the release page.
+/// Every release file has a detached signature (<c>&lt;file&gt;.sig</c>, made with <c>UPDATE_SIGNING_KEY</c>).
+/// When the app was published with <c>UPDATE_PUBLIC_KEY</c>, unsigned releases are ignored and a download is
+/// accepted only if its signature verifies; builds without a key (local development) skip the check.
 /// </summary>
 public sealed class GitHubUpdateService : IUpdateService, IDisposable
 {
     private const string Owner = "IgorBabayan";
     private const string Repository = "scroll-keepers";
     private const string InstallerPrefix = "ScrollKeeper-Setup";
+    private const string SignatureExtension = ".sig";
+    private const int BufferSize = 81920;
 
     /// <summary>Inno Setup always names the uninstaller of the first install like this.</summary>
     private const string UninstallerFileName = "unins000.exe";
@@ -32,23 +37,44 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
     };
 
-    private static readonly string DownloadFolder =
-        Path.Combine(Path.GetTempPath(), "ScrollKeeper", "Updates");
-
     private readonly HttpClient _http;
+    private readonly string _downloadFolder;
+
+    /// <summary>The embedded <c>UPDATE_PUBLIC_KEY</c>; read on first use so it costs nothing at startup.</summary>
+    private readonly Lazy<UpdateSignatureVerifier?> _verifier;
 
     public GitHubUpdateService()
+        : this(
+            // Timeouts are controlled per call with cancellation tokens (downloads may take a while).
+            new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
+            Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0),
+            OperatingSystem.IsWindows() && File.Exists(Path.Combine(AppContext.BaseDirectory, UninstallerFileName)),
+            Path.Combine(Path.GetTempPath(), "ScrollKeeper", "Updates"),
+            new Lazy<UpdateSignatureVerifier?>(UpdateSignatureVerifier.TryLoadEmbedded))
     {
-        var version = Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0);
-        CurrentVersion = Normalize(version);
-        IsInstalled = OperatingSystem.IsWindows()
-                      && File.Exists(Path.Combine(AppContext.BaseDirectory, UninstallerFileName));
-
-        // Timeouts are controlled per call with cancellation tokens (downloads may take a while).
-        _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-        // GitHub rejects API requests without a User-Agent.
-        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("ScrollKeeper", CurrentVersion.ToString()));
     }
+
+    /// <summary>For tests: a custom HTTP client, version, download folder and (optional) public key.</summary>
+    internal GitHubUpdateService(
+        HttpClient http,
+        Version currentVersion,
+        bool isInstalled,
+        string downloadFolder,
+        Lazy<UpdateSignatureVerifier?> verifier)
+    {
+        CurrentVersion = Normalize(currentVersion);
+        IsInstalled = isInstalled;
+        _downloadFolder = downloadFolder;
+        _verifier = verifier;
+        _http = http;
+
+        // GitHub rejects API requests without a User-Agent.
+        if (_http.DefaultRequestHeaders.UserAgent.Count == 0)
+            _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("ScrollKeeper", CurrentVersion.ToString()));
+    }
+
+    /// <summary>True when the app was published with <c>UPDATE_PUBLIC_KEY</c> and therefore requires signed updates.</summary>
+    public bool RequiresSignature => _verifier.Value is not null;
 
     public Version CurrentVersion { get; }
 
@@ -82,6 +108,12 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
         if (asset is null || !Uri.TryCreate(asset.BrowserDownloadUrl, UriKind.Absolute, out var downloadUrl))
             return null;
 
+        var signatureUrl = FindSignatureUrl(release.Assets!, asset);
+
+        // A signed app never offers an unsigned (possibly forged) release.
+        if (signatureUrl is null && RequiresSignature)
+            return null;
+
         Uri.TryCreate(release.HtmlUrl, UriKind.Absolute, out var pageUrl);
 
         return new UpdateInfo(
@@ -90,7 +122,8 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
             downloadUrl,
             asset.Size,
             ParseSha256(asset.Digest),
-            pageUrl);
+            pageUrl,
+            signatureUrl);
     }
 
     public async Task<string> DownloadAsync(
@@ -100,12 +133,27 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
     {
         ArgumentNullException.ThrowIfNull(update);
 
-        Directory.CreateDirectory(DownloadFolder);
-        var targetPath = Path.Combine(DownloadFolder, update.InstallerName);
+        var verifier = _verifier.Value;
+        byte[]? signature = null;
+        if (verifier is not null)
+        {
+            if (update.SignatureUrl is null)
+                throw new InvalidDataException("The update is not signed.");
+
+            // Tiny and fetched first: a missing or oversized signature fails before the large download starts.
+            signature = await DownloadSignatureAsync(update.SignatureUrl, cancellationToken).ConfigureAwait(false);
+        }
+
+        Directory.CreateDirectory(_downloadFolder);
+        var targetPath = Path.Combine(_downloadFolder, update.InstallerName);
         var partialPath = targetPath + ".part";
 
         try
         {
+            // The digest is computed while the file downloads, so it is never read back from disk.
+            using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long received = 0;
+
             using (var response = await _http
                        .GetAsync(update.InstallerUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                        .ConfigureAwait(false))
@@ -115,22 +163,22 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
                 var total = response.Content.Headers.ContentLength ?? update.InstallerSize;
                 await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                 await using var target = new FileStream(
-                    partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+                    partialPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, useAsync: true);
 
-                var buffer = new byte[81920];
-                long received = 0;
+                var buffer = new byte[BufferSize];
                 int read;
                 progress?.Report(new DownloadProgress(0, total));
 
                 while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
                 {
+                    sha256.AppendData(buffer, 0, read);
                     await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                     received += read;
                     progress?.Report(new DownloadProgress(received, total));
                 }
             }
 
-            await VerifyAsync(partialPath, update, cancellationToken).ConfigureAwait(false);
+            Verify(update, received, sha256.GetHashAndReset(), verifier, signature);
 
             File.Move(partialPath, targetPath, overwrite: true);
             return targetPath;
@@ -148,7 +196,7 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("Updates are installed automatically on Windows only.");
 
-        var logPath = Path.Combine(DownloadFolder, "install.log");
+        var logPath = Path.Combine(_downloadFolder, "install.log");
 
         // /VERYSILENT              no wizard and no progress window
         // /CLOSEAPPLICATIONS       close this app if it is still running when files are replaced
@@ -160,7 +208,7 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
             Arguments = $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /RELAUNCH=1 /LOG=\"{logPath}\"",
             // Shell execute lets Windows show the UAC prompt if the app was installed for all users.
             UseShellExecute = true,
-            WorkingDirectory = DownloadFolder
+            WorkingDirectory = _downloadFolder
         });
     }
 
@@ -168,8 +216,8 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
     {
         try
         {
-            if (Directory.Exists(DownloadFolder))
-                Directory.Delete(DownloadFolder, recursive: true);
+            if (Directory.Exists(_downloadFolder))
+                Directory.Delete(_downloadFolder, recursive: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -178,24 +226,78 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
         }
     }
 
-    public void Dispose() => _http.Dispose();
-
-    private static async Task VerifyAsync(string path, UpdateInfo update, CancellationToken cancellationToken)
+    public void Dispose()
     {
-        var length = new FileInfo(path).Length;
+        _http.Dispose();
+        if (_verifier.IsValueCreated)
+            _verifier.Value?.Dispose();
+    }
+
+    /// <summary>Size, then the SHA-256 published by GitHub, then the release signature.</summary>
+    private static void Verify(
+        UpdateInfo update,
+        long length,
+        byte[] sha256,
+        UpdateSignatureVerifier? verifier,
+        byte[]? signature)
+    {
         if (update.InstallerSize > 0 && length != update.InstallerSize)
             throw new InvalidDataException(
                 $"Downloaded installer has {length} bytes, expected {update.InstallerSize}.");
 
-        if (update.InstallerSha256 is null)
-            return;
-
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
-        var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
-
-        if (!string.Equals(hash, update.InstallerSha256, StringComparison.OrdinalIgnoreCase))
+        if (update.InstallerSha256 is not null
+            && !string.Equals(Convert.ToHexStringLower(sha256), update.InstallerSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Downloaded installer failed the SHA-256 check.");
+
+        if (verifier is not null && !verifier.VerifySha256(sha256, signature))
+            throw new InvalidDataException("Downloaded installer failed the signature check.");
     }
+
+    /// <summary>Reads the <c>.sig</c> asset, refusing anything larger than a signature can be.</summary>
+    private async Task<byte[]> DownloadSignatureAsync(Uri url, CancellationToken cancellationToken)
+    {
+        using var response = await _http
+            .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        if (response.Content.Headers.ContentLength > UpdateSignatureVerifier.MaxSignatureBytes)
+            throw new InvalidDataException("The update signature is too large.");
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+
+        // One byte more than allowed tells an oversized body apart without reading it all.
+        var buffer = new byte[UpdateSignatureVerifier.MaxSignatureBytes + 1];
+        var total = 0;
+        int read;
+        while (total < buffer.Length
+               && (read = await stream.ReadAsync(buffer.AsMemory(total), cancellationToken).ConfigureAwait(false)) > 0)
+            total += read;
+
+        if (total > UpdateSignatureVerifier.MaxSignatureBytes)
+            throw new InvalidDataException("The update signature is too large.");
+        if (total == 0)
+            throw new InvalidDataException("The update signature is empty.");
+
+        return buffer[..total];
+    }
+
+    /// <summary>The <c>&lt;asset&gt;.sig</c> published next to <paramref name="asset"/>, if any.</summary>
+    private static Uri? FindSignatureUrl(IReadOnlyList<AssetDto> assets, AssetDto asset)
+    {
+        var name = asset.Name + SignatureExtension;
+        foreach (var candidate in assets)
+        {
+            if (string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase)
+                && Uri.TryCreate(candidate.BrowserDownloadUrl, UriKind.Absolute, out var url))
+                return url;
+        }
+
+        return null;
+    }
+
+    private static bool IsSignature(AssetDto asset) =>
+        asset.Name?.EndsWith(SignatureExtension, StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>The asset for this platform: the Windows installer, or the Linux / macOS package of this CPU.</summary>
     private static AssetDto? SelectAsset(IReadOnlyList<AssetDto>? assets)
@@ -218,8 +320,10 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
         var architecture = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64";
         var suffix = $"-{os}-{architecture}.";
 
+        // "...-linux-x64.tar.gz.sig" also contains the suffix: signatures are never the package.
         return assets.FirstOrDefault(a =>
-            a.Name?.StartsWith("ScrollKeeper", StringComparison.OrdinalIgnoreCase) == true
+            !IsSignature(a)
+            && a.Name?.StartsWith("ScrollKeeper", StringComparison.OrdinalIgnoreCase) == true
             && a.Name.Contains(suffix, StringComparison.OrdinalIgnoreCase));
     }
 
