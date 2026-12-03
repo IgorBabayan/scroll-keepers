@@ -20,6 +20,12 @@
         <!-- Bindings are resolved at runtime, like WPF: templates bind to DataContext of the ancestors. -->
         <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
         <AvaloniaVersion>11.3.23</AvaloniaVersion>
+        <!--
+          AVLN3001: windows are created by DI with their view model (no public parameterless constructor), so
+          the runtime XAML loader (avares:// URI loading, IDE previewer) cannot build them. The app never loads
+          views by URI, so the warning is expected; adding designer-only constructors would just be dead code.
+        -->
+        <NoWarn>$(NoWarn);AVLN3001</NoWarn>
     </PropertyGroup>
 
     <ItemGroup>
