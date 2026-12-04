@@ -10,7 +10,9 @@ name: Release - installers
 # secret, and every app build embeds UPDATE_PUBLIC_KEY (secret or variable) to verify the updates it downloads.
 # Both are required; the run fails before publishing anything if either is missing or they do not match.
 # See installer/update-signing.sh for creating the key pair.
-# The unit tests run first on Windows, Linux and macOS; nothing is built or published unless all of them pass.
+# The unit tests run on Windows, Linux and macOS; nothing is published unless all of them pass.
+# macOS runners are scarce on GitHub (jobs can wait in the queue and never start), so everything that needs macOS -
+# its unit tests and both app bundles - runs in one job: a release asks for a single macOS runner instead of three.
 on:
   push:
     branches: [release]
@@ -31,13 +33,15 @@ env:
   CONFIGURATION: Release
 
 jobs:
-  # ===== Unit tests: every platform must pass before any installer is built or published =====
+  # ===== Unit tests (Windows, Linux): must pass before any installer is built or published =====
+  # The macOS tests run inside build-macos, before its bundles are built.
   test:
     name: Test (${{ matrix.os }})
+    timeout-minutes: 20
     strategy:
       fail-fast: true
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -64,6 +68,7 @@ jobs:
   build-linux:
     runs-on: ubuntu-latest
     needs: test
+    timeout-minutes: 30
     strategy:
       matrix:
         rid: [linux-x64, linux-arm64]
@@ -117,13 +122,13 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  # ===== macOS: "Scroll Keeper.app" (ad-hoc signed) zipped as ScrollKeeper-<version>-osx-<arch>.zip =====
+  # ===== macOS: unit tests, then "Scroll Keeper.app" (ad-hoc signed) for Apple Silicon and Intel,
+  # zipped as ScrollKeeper-<version>-osx-<arch>.zip. One job = one macOS runner for the whole release. =====
   build-macos:
+    name: Test and build (macOS)
     runs-on: macos-latest
     needs: test
-    strategy:
-      matrix:
-        rid: [osx-arm64, osx-x64]
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
@@ -133,6 +138,17 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
+
+      - name: Test
+        run: dotnet test ScrollKeeper/ScrollKeeper.sln -c ${{ env.CONFIGURATION }} --logger trx --results-directory TestResults
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-results-macos-latest
+          path: TestResults/*.trx
+          if-no-files-found: ignore
 
       - name: Compute version
         id: version
@@ -153,24 +169,27 @@ jobs:
           bash installer/update-signing.sh public-key "$RUNNER_TEMP/update-public-key.pem"
           echo "UPDATE_PUBLIC_KEY_FILE=$RUNNER_TEMP/update-public-key.pem" >> "$GITHUB_ENV"
 
-      - name: Publish (self-contained)
-        run: >
-          dotnet publish ${{ env.PROJECT }}
-          -c ${{ env.CONFIGURATION }}
-          -r ${{ matrix.rid }}
-          --self-contained true
-          -p:Version=${{ steps.version.outputs.version }}
-          -p:DebugType=none
-          "-p:UpdatePublicKeyFile=${{ env.UPDATE_PUBLIC_KEY_FILE }}"
-          -o publish/${{ matrix.rid }}
-
-      - name: Build the app bundle
-        run: bash installer/macos/package-app.sh publish/${{ matrix.rid }} ${{ steps.version.outputs.version }} ${{ matrix.rid }} dist
+      - name: Publish and build the app bundles (Apple Silicon, Intel)
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for rid in osx-arm64 osx-x64; do
+            dotnet publish "$PROJECT" \
+              -c "$CONFIGURATION" \
+              -r "$rid" \
+              --self-contained true \
+              "-p:Version=$VERSION" \
+              -p:DebugType=none \
+              "-p:UpdatePublicKeyFile=$UPDATE_PUBLIC_KEY_FILE" \
+              -o "publish/$rid"
+            bash installer/macos/package-app.sh "publish/$rid" "$VERSION" "$rid" dist
+          done
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v6
         with:
-          name: ScrollKeeper-${{ steps.version.outputs.version }}-${{ matrix.rid }}
+          name: ScrollKeeper-${{ steps.version.outputs.version }}-osx
           path: dist/*.zip
           if-no-files-found: error
 
@@ -178,6 +197,7 @@ jobs:
   build-installer:
     runs-on: windows-latest
     needs: [build-linux, build-macos]
+    timeout-minutes: 45
 
     steps:
       - name: Checkout

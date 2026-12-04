@@ -1,7 +1,9 @@
 name: Build
 
 # Manual compile check only (Actions tab -> Build -> Run workflow), on Windows, Linux and macOS.
-# The unit tests (ScrollKeeper.Tests) run first on every platform; the build starts only after all of them pass.
+# Each platform runs the unit tests (ScrollKeeper.Tests) first and builds only after they pass; one failing
+# platform cancels the others. Tests and build share one job per platform, so the run needs a single macOS runner
+# (macOS runners are scarce on GitHub and a queued job may never start).
 # Pushes to `development` no longer trigger a build; the installers are built when `release` changes
 # (see release-installer.yml).
 on:
@@ -15,8 +17,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Test (${{ matrix.os }})
+  build:
+    name: Test and build (${{ matrix.os }})
+    timeout-minutes: 30
     strategy:
       # One failing platform is enough to block the build: stop the others early.
       fail-fast: true
@@ -42,20 +45,6 @@ jobs:
           path: TestResults/*.trx
           if-no-files-found: ignore
 
-  build:
-    needs: test
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.x
-
+      # The test run already compiled the solution in Release: this reuses its restore and output.
       - name: Build
-        run: dotnet build ScrollKeeper/ScrollKeeper.sln -c Release
+        run: dotnet build ScrollKeeper/ScrollKeeper.sln -c Release --no-restore
