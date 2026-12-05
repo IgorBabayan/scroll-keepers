@@ -202,21 +202,34 @@ public sealed partial class AddonItemViewModel : ViewModelBase
 
     // ===== Updates from the shell =====
 
+    /// <summary>
+    /// Every catalog refresh passes a new entry for each of the thousands of ESOUI addons; change notifications
+    /// (two dozen per item, each re-evaluating bindings and the Installed list) are raised only when it changed.
+    /// </summary>
     public void SetCatalog(CatalogAddon? catalog, CatalogCategory? category)
     {
+        var changed = !Equals(Catalog, catalog)
+                      || CategoryTitle != category?.Title
+                      || CategoryIconUrl != category?.IconUrl;
+
         Catalog = catalog;
         CategoryTitle = category?.Title;
         CategoryIconUrl = category?.IconUrl;
-        RaiseAll();
+        if (changed)
+            RaiseAll();
     }
 
+    /// <summary>Every rescan passes a new value; change notifications are raised only when it changed.</summary>
     public void SetInstalled(InstalledAddon? installed)
     {
         if (ReferenceEquals(Installed, installed))
             return;
 
+        var changed = !Equals(Installed, installed);
+        // Always keep the latest scan (paths and manifests the uninstaller works with).
         Installed = installed;
-        RaiseAll();
+        if (changed)
+            RaiseAll();
     }
 
     public void BeginInstall()

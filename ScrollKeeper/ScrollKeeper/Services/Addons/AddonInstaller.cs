@@ -116,6 +116,10 @@ public sealed class AddonInstaller(IAddonCatalog catalog, HttpClient http, IInst
         using var archive = ZipFile.OpenRead(archivePath);
         var entries = archive.Entries;
         var topLevel = new List<string>();
+        var topLevelSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Progress is marshalled to the UI thread: report whole percents only, not every entry
+        // (libraries ship thousands of files, which flooded the UI thread with updates).
+        var lastPercent = -1;
 
         for (var i = 0; i < entries.Count; i++)
         {
@@ -137,7 +141,7 @@ public sealed class AddonInstaller(IAddonCatalog catalog, HttpClient http, IInst
             if (!destination.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException($"The archive contains an unsafe path: {entry.FullName}");
 
-            if (!topLevel.Contains(top, StringComparer.OrdinalIgnoreCase))
+            if (topLevelSet.Add(top))
                 topLevel.Add(top);
 
             if (name.EndsWith('/'))
@@ -150,7 +154,16 @@ public sealed class AddonInstaller(IAddonCatalog catalog, HttpClient http, IInst
                 entry.ExtractToFile(destination, overwrite: true);
             }
 
-            progress?.Report(new InstallProgress(InstallStage.Installing, 0.9 * (i + 1) / entries.Count));
+            if (progress is not null)
+            {
+                var fraction = 0.9 * (i + 1) / entries.Count;
+                var percent = (int)(fraction * 100);
+                if (percent != lastPercent)
+                {
+                    lastPercent = percent;
+                    progress.Report(new InstallProgress(InstallStage.Installing, fraction));
+                }
+            }
         }
 
         if (topLevel.Count == 0)

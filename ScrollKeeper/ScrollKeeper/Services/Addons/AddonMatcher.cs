@@ -18,6 +18,21 @@ public sealed record InstalledAddon(
     bool HasUpdate)
 {
     public LocalAddon MainFolder => Folders[0];
+
+    /// <summary>
+    /// Value equality, folders included (records compare lists by reference). Every rescan creates new instances;
+    /// this tells which installed addons actually changed.
+    /// </summary>
+    public bool Equals(InstalledAddon? other) =>
+        ReferenceEquals(this, other)
+        || (other is not null
+            && Key == other.Key
+            && HasUpdate == other.HasUpdate
+            && InstalledVersion == other.InstalledVersion
+            && Equals(Catalog, other.Catalog)
+            && Folders.SequenceEqual(other.Folders));
+
+    public override int GetHashCode() => HashCode.Combine(Key, InstalledVersion, HasUpdate);
 }
 
 /// <summary>Matches the folders in AddOns to ESOUI entries and decides which have updates.</summary>

@@ -177,6 +177,57 @@ public sealed class AddonManifestTests : IDisposable
     }
 
     [Fact]
+    public void TryRead_ReturnsCachedInstance_WhileFileIsUnchanged()
+    {
+        var folder = _temp.WriteManifest("CachedAddon", "## Title: Cached", "## Version: 1.0");
+
+        var first = AddonManifest.TryRead(folder);
+        var second = AddonManifest.TryRead(folder);
+
+        Assert.NotNull(first);
+        Assert.Same(first, second);
+    }
+
+    [Fact]
+    public void TryRead_ReadsAgain_WhenFileChanges()
+    {
+        var folder = _temp.WriteManifest("ChangedAddon", "## Title: Changed", "## Version: 1.0");
+        var file = Path.Combine(folder, "ChangedAddon.txt");
+        File.SetLastWriteTimeUtc(file, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var before = AddonManifest.TryRead(folder);
+
+        File.WriteAllLines(file, ["## Title: Changed", "## Version: 2.0"]);
+        File.SetLastWriteTimeUtc(file, new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var after = AddonManifest.TryRead(folder);
+
+        Assert.Equal("1.0", before?.Version);
+        Assert.Equal("2.0", after?.Version);
+    }
+
+    [Fact]
+    public void TryRead_ReturnsNull_OnceManifestIsDeleted()
+    {
+        var folder = _temp.WriteManifest("DeletedAddon", "## Title: Deleted");
+        Assert.NotNull(AddonManifest.TryRead(folder));
+
+        File.Delete(Path.Combine(folder, "DeletedAddon.txt"));
+
+        Assert.Null(AddonManifest.TryRead(folder));
+    }
+
+    [Fact]
+    public void Equals_ComparesListsByContent()
+    {
+        var a = AddonManifest.Parse(["## Title: A", "## DependsOn: LibA>=2 LibB", "## SavedVariables: SV"], "A");
+        var b = AddonManifest.Parse(["## Title: A", "## DependsOn: LibA>=2 LibB", "## SavedVariables: SV"], "A");
+        var c = AddonManifest.Parse(["## Title: A", "## DependsOn: LibA>=3 LibB", "## SavedVariables: SV"], "A");
+
+        Assert.Equal(a, b);
+        Assert.Equal(a.GetHashCode(), b.GetHashCode());
+        Assert.NotEqual(a, c);
+    }
+
+    [Fact]
     public void TryRead_ReturnsNull_WhenFolderHasNoManifest()
     {
         var folder = Path.Combine(_temp.Path, "NotAnAddon");
