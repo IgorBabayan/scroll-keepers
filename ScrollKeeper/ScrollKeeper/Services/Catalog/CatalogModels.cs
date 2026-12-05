@@ -29,7 +29,32 @@ public sealed record CatalogAddon(
     IReadOnlyList<string> Directories,
     IReadOnlyList<string> Thumbnails,
     IReadOnlyList<string> Images,
-    IReadOnlyList<GameCompatibility> Compatibility);
+    IReadOnlyList<GameCompatibility> Compatibility)
+{
+    /// <summary>
+    /// Value equality, list members included (records compare lists by reference). Every catalog refresh creates
+    /// new instances; this tells which addons actually changed.
+    /// </summary>
+    public bool Equals(CatalogAddon? other) =>
+        ReferenceEquals(this, other)
+        || (other is not null
+            && Id == other.Id
+            && CategoryId == other.CategoryId
+            && Name == other.Name
+            && Author == other.Author
+            && Version == other.Version
+            && Updated == other.Updated
+            && InfoUrl == other.InfoUrl
+            && Downloads == other.Downloads
+            && MonthlyDownloads == other.MonthlyDownloads
+            && Favorites == other.Favorites
+            && Directories.SequenceEqual(other.Directories, StringComparer.Ordinal)
+            && Thumbnails.SequenceEqual(other.Thumbnails, StringComparer.Ordinal)
+            && Images.SequenceEqual(other.Images, StringComparer.Ordinal)
+            && Compatibility.SequenceEqual(other.Compatibility));
+
+    public override int GetHashCode() => HashCode.Combine(Id, Version, Updated, Downloads);
+}
 
 /// <summary>A game version, e.g. <c>11.2.0</c> "Seasons of the Worm Cult".</summary>
 public sealed record GameCompatibility(string Version, string Name);

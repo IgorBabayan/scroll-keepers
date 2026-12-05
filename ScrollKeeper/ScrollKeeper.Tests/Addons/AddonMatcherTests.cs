@@ -144,4 +144,34 @@ public sealed class AddonMatcherTests
     {
         Assert.Null(AddonMatcher.CompareNumbers(left, right));
     }
+
+    [Fact]
+    public void InstalledAddon_RescanOfUnchangedFolder_IsEqual()
+    {
+        IReadOnlyList<InstalledAddon> Scan() => AddonMatcher.Match(
+            [TestData.Local("Main", "1.0")], [TestData.Catalog("1", "1.0", 0, "Main")], NoRecords);
+
+        var first = Assert.Single(Scan());
+        var second = Assert.Single(Scan());
+
+        Assert.NotSame(first, second);
+        Assert.Equal(first, second);
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+    }
+
+    [Fact]
+    public void InstalledAddon_IsNotEqual_WhenFoldersOrUpdateStateChange()
+    {
+        var catalog = TestData.Catalog("1", "2.0", 0, "Main", "Extra");
+        var before = Assert.Single(AddonMatcher.Match([TestData.Local("Main", "1.0")], [catalog], NoRecords));
+
+        var newFolder = Assert.Single(AddonMatcher.Match(
+            [TestData.Local("Main", "1.0"), TestData.Local("Extra")], [catalog], NoRecords));
+        var updated = Assert.Single(AddonMatcher.Match([TestData.Local("Main", "2.0")], [catalog], NoRecords));
+
+        Assert.NotEqual(before, newFolder);
+        Assert.NotEqual(before, updated);
+        Assert.True(before.HasUpdate);
+        Assert.False(updated.HasUpdate);
+    }
 }

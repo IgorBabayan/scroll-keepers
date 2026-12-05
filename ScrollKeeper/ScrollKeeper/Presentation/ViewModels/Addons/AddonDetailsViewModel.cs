@@ -22,6 +22,12 @@ public sealed partial class AddonDetailsViewModel : ViewModelBase
     private readonly IImageCache _images;
     private readonly IWindowService _windows;
 
+    /// <summary>
+    /// Cancelled when the dialog closes: the details request and the full-size screenshots still waiting are not
+    /// downloaded and decoded for a page nobody sees any more.
+    /// </summary>
+    private readonly CancellationTokenSource _closed = new();
+
     public AddonDetailsViewModel(AddonItemViewModel item, IAddonCatalog catalog, IImageCache images, IWindowService windows)
     {
         Item = item;
@@ -124,8 +130,12 @@ public sealed partial class AddonDetailsViewModel : ViewModelBase
     /// <summary>Called when the dialog opens: downloads the description, change log and screenshots.</summary>
     public async Task LoadAsync()
     {
+        if (IsClosed)
+            return;
+
+        var closed = _closed.Token;
         foreach (var screenshot in Screenshots)
-            _ = screenshot.LoadAsync(_images, ScreenshotDecodeSize);
+            _ = screenshot.LoadAsync(_images, ScreenshotDecodeSize, closed);
 
         if (Item.Catalog is not { } addon)
             return;
@@ -134,7 +144,8 @@ public sealed partial class AddonDetailsViewModel : ViewModelBase
         Error = null;
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(closed);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
             var details = await _catalog.GetDetailsAsync(addon.Id, timeout.Token);
             Description = details.Description;
             ChangeLog = details.ChangeLog;
@@ -143,6 +154,10 @@ public sealed partial class AddonDetailsViewModel : ViewModelBase
                 ? $"{details.Views.ToString("N0", CultureInfo.CurrentCulture)} ({details.MonthlyViews.ToString("N0", CultureInfo.CurrentCulture)} this month)"
                 : null;
             OnPropertyChanged(nameof(Facts));
+        }
+        catch (OperationCanceledException) when (closed.IsCancellationRequested)
+        {
+            // The dialog was closed: nothing to show.
         }
         catch (Exception ex) when (EsoUiCatalog.IsNetworkError(ex) || ex is InvalidDataException or ArgumentException)
         {
@@ -156,7 +171,18 @@ public sealed partial class AddonDetailsViewModel : ViewModelBase
     }
 
     /// <summary>Called by the view when the dialog closes; the item outlives it.</summary>
-    public void OnClosed() => Item.PropertyChanged -= OnItemPropertyChanged;
+    public void OnClosed()
+    {
+        Item.PropertyChanged -= OnItemPropertyChanged;
+        if (IsClosed)
+            return;
+
+        IsClosed = true;
+        _closed.Cancel();
+    }
+
+    /// <summary>The dialog was closed (see <see cref="OnClosed"/>).</summary>
+    internal bool IsClosed { get; private set; }
 
     private void OnItemPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -196,9 +222,9 @@ public sealed partial class ScreenshotViewModel(string thumbnailUrl, string imag
     [ObservableProperty]
     private Bitmap? _image;
 
-    internal async Task LoadAsync(IImageCache images, int decodeSize)
+    internal async Task LoadAsync(IImageCache images, int decodeSize, CancellationToken cancellationToken = default)
     {
-        if (Image is not null)
+        if (Image is not null || cancellationToken.IsCancellationRequested)
             return;
 
         // ESOUI thumbnails are tiny and blurry when stretched over a tile: show one while the full picture
@@ -207,7 +233,8 @@ public sealed partial class ScreenshotViewModel(string thumbnailUrl, string imag
         if (thumbnail is not null)
             Image = thumbnail;
 
-        if (ImageUrl == ThumbnailUrl)
+        // The page was closed while the thumbnail loaded: skip the (much larger) full picture.
+        if (ImageUrl == ThumbnailUrl || cancellationToken.IsCancellationRequested)
             return;
 
         var full = await images.GetAsync(ImageUrl, decodeSize);
