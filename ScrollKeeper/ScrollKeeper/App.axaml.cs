@@ -2,6 +2,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using ScrollKeeper.Extensions;
 using ScrollKeeper.Presentation.Services;
 using ScrollKeeper.Presentation.Views;
@@ -42,6 +43,9 @@ public partial class App : Application
             desktop.MainWindow = mainWindow;
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             desktop.Exit += (_, _) => services.Dispose();
+
+            // Another launch of ScrollKeeper: show this window instead of a second instance.
+            Program.InstanceGuard?.StartListening(() => Dispatcher.UIThread.Post(mainWindow.BringToFront));
 
             // Auto-update runs in the background once the window is on screen and reports through toasts:
             // download progress, then a countdown before ScrollKeeper restarts into the new version.
