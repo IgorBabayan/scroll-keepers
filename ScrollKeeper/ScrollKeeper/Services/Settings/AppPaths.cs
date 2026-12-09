@@ -13,6 +13,13 @@ public static class AppPaths
     public static string CacheFolder { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ScrollKeeper", "Cache");
 
+    /// <summary>
+    /// <c>%LOCALAPPDATA%\ScrollKeeper\instance.lock</c>: held exclusively by the running instance so that only one
+    /// instance runs per user.
+    /// </summary>
+    public static string InstanceLockFile { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ScrollKeeper", "instance.lock");
+
     /// <summary><c>%TEMP%\ScrollKeeper</c>: downloads in progress.</summary>
     public static string TempFolder { get; } = Path.Combine(Path.GetTempPath(), "ScrollKeeper");
 }
