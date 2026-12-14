@@ -12,8 +12,8 @@ namespace ScrollKeeper.Services.Updates;
 /// Uses the latest published GitHub Release of <c>IgorBabayan/scroll-keepers</c>
 /// (created by <c>.github/workflows/release-installer.yml</c>) as the update source.
 /// The release carries the Windows installer and the Linux / macOS packages; each platform picks its own asset.
-/// Only the Windows installer can update the app in place; on Linux and macOS a new version is announced and
-/// downloaded from the release page.
+/// The platform's <see cref="IUpdateInstaller"/> installs the downloaded file in place: the Windows installer runs
+/// silently, the Linux folder or the macOS app bundle is swapped after the app exits; either way the app restarts.
 /// Every release file has a detached signature (<c>&lt;file&gt;.sig</c>, made with <c>UPDATE_SIGNING_KEY</c>).
 /// When the app was published with <c>UPDATE_PUBLIC_KEY</c>, unsigned releases are ignored and a download is
 /// accepted only if its signature verifies; builds without a key (local development) skip the check.
@@ -26,11 +26,13 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
     private const string SignatureExtension = ".sig";
     private const int BufferSize = 81920;
 
-    /// <summary>Inno Setup always names the uninstaller of the first install like this.</summary>
-    private const string UninstallerFileName = "unins000.exe";
+    public const string RateLimitedMessage = "GitHub's request limit was reached, please try again later.";
 
-    private static readonly Uri LatestReleaseUri =
-        new($"https://api.github.com/repos/{Owner}/{Repository}/releases/latest");
+    private const string ReleaseTagPathMarker = "/releases/tag/";
+
+    /// <summary>Redirects to <c>.../releases/tag/&lt;tag&gt;</c>; not counted against the GitHub API rate limit.</summary>
+    internal static readonly Uri LatestReleasePageUri =
+        new($"https://github.com/{Owner}/{Repository}/releases/latest");
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -39,6 +41,7 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
 
     private readonly HttpClient _http;
     private readonly string _downloadFolder;
+    private readonly IUpdateInstaller _installer;
 
     /// <summary>The embedded <c>UPDATE_PUBLIC_KEY</c>; read on first use so it costs nothing at startup.</summary>
     private readonly Lazy<UpdateSignatureVerifier?> _verifier;
@@ -48,22 +51,22 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
             // Timeouts are controlled per call with cancellation tokens (downloads may take a while).
             new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
             Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0),
-            OperatingSystem.IsWindows() && File.Exists(Path.Combine(AppContext.BaseDirectory, UninstallerFileName)),
+            UpdateInstallers.ForCurrentPlatform(),
             Path.Combine(Path.GetTempPath(), "ScrollKeeper", "Updates"),
             new Lazy<UpdateSignatureVerifier?>(UpdateSignatureVerifier.TryLoadEmbedded))
     {
     }
 
-    /// <summary>For tests: a custom HTTP client, version, download folder and (optional) public key.</summary>
+    /// <summary>For tests: a custom HTTP client, version, installer, download folder and (optional) public key.</summary>
     internal GitHubUpdateService(
         HttpClient http,
         Version currentVersion,
-        bool isInstalled,
+        IUpdateInstaller installer,
         string downloadFolder,
         Lazy<UpdateSignatureVerifier?> verifier)
     {
         CurrentVersion = Normalize(currentVersion);
-        IsInstalled = isInstalled;
+        _installer = installer;
         _downloadFolder = downloadFolder;
         _verifier = verifier;
         _http = http;
@@ -78,20 +81,28 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
 
     public Version CurrentVersion { get; }
 
-    public bool IsInstalled { get; }
+    public bool IsInstalled => _installer.CanInstall;
 
     public async Task<UpdateInfo?> CheckForUpdateAsync(CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseUri);
+        // github.com/<repo>/releases/latest redirects to .../releases/tag/<tag>. Unlike api.github.com it has no
+        // 60 requests/hour limit, so the usual "nothing new" answer costs one HEAD request and no API quota.
+        var tag = await FindLatestTagAsync(cancellationToken).ConfigureAwait(false);
+        if (tag is null || !TryParseVersion(tag, out var tagVersion) || tagVersion <= CurrentVersion)
+            return null;
+
+        // Only a real update needs the asset list (names, sizes, digests, download URLs) from the API.
+        using var request = new HttpRequestMessage(HttpMethod.Get, ReleaseApiUri(tag));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
 
         using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
-        // No published release yet.
+        // Deleted between the two requests.
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
 
+        ThrowIfRateLimited(response);
         response.EnsureSuccessStatusCode();
 
         await using var json = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -124,6 +135,56 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
             ParseSha256(asset.Digest),
             pageUrl,
             signatureUrl);
+    }
+
+    internal static Uri ReleaseApiUri(string tag) =>
+        new($"https://api.github.com/repos/{Owner}/{Repository}/releases/tags/{Uri.EscapeDataString(tag)}");
+
+    /// <summary>The tag <c>/releases/latest</c> redirects to, or <c>null</c> when nothing is published.</summary>
+    private async Task<string?> FindLatestTagAsync(CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Head, LatestReleasePageUri);
+        // For JSON github.com answers this URL itself instead of redirecting.
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
+
+        using var response = await _http
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+
+        ThrowIfRateLimited(response);
+
+        if ((int)response.StatusCode is >= 300 and < 400)
+            return ParseReleaseTag(response.Headers.Location);
+
+        response.EnsureSuccessStatusCode();
+
+        // HttpClient follows the redirect: the final URL is the tag page (or /releases when nothing is published).
+        return ParseReleaseTag(response.RequestMessage?.RequestUri);
+    }
+
+    /// <summary><c>https://github.com/o/r/releases/tag/v1.2.3</c> → <c>v1.2.3</c>; anything else → <c>null</c>.</summary>
+    internal static string? ParseReleaseTag(Uri? location)
+    {
+        if (location is null)
+            return null;
+
+        var path = location.IsAbsoluteUri ? location.AbsolutePath : location.OriginalString;
+        var index = path.LastIndexOf(ReleaseTagPathMarker, StringComparison.OrdinalIgnoreCase);
+        if (index < 0)
+            return null;
+
+        var tag = Uri.UnescapeDataString(path[(index + ReleaseTagPathMarker.Length)..].TrimEnd('/'));
+        return tag.Length == 0 || tag.Contains('/') ? null : tag;
+    }
+
+    /// <summary>GitHub's anonymous limit is 60 API requests an hour: say so instead of "403 (rate limit exceeded)".</summary>
+    private static void ThrowIfRateLimited(HttpResponseMessage response)
+    {
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+            throw new HttpRequestException(RateLimitedMessage, null, response.StatusCode);
     }
 
     public async Task<string> DownloadAsync(
@@ -193,23 +254,10 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
     public void LaunchInstaller(string installerPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installerPath);
-        if (!OperatingSystem.IsWindows())
-            throw new PlatformNotSupportedException("Updates are installed automatically on Windows only.");
+        if (!IsInstalled)
+            throw new InvalidOperationException("This copy of Scroll Keeper cannot be updated in place.");
 
-        var logPath = Path.Combine(_downloadFolder, "install.log");
-
-        // /VERYSILENT              no wizard and no progress window
-        // /CLOSEAPPLICATIONS       close this app if it is still running when files are replaced
-        // /NORESTARTAPPLICATIONS   do not let Restart Manager start it again...
-        // /RELAUNCH=1              ...because the installer script starts it itself after installation
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = installerPath,
-            Arguments = $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /RELAUNCH=1 /LOG=\"{logPath}\"",
-            // Shell execute lets Windows show the UAC prompt if the app was installed for all users.
-            UseShellExecute = true,
-            WorkingDirectory = _downloadFolder
-        });
+        _installer.Launch(installerPath);
     }
 
     public void CleanupDownloads()

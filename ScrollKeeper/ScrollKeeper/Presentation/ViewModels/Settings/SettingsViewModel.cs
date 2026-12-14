@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Globalization;
 using ScrollKeeper.Presentation.Services;
+using ScrollKeeper.Presentation.Services.Toasts;
+using ScrollKeeper.Services.Desktop;
 using ScrollKeeper.Services.Settings;
 using ScrollKeeper.Services.Updates;
 
@@ -11,16 +13,22 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly ISettingsService _settingsService;
     private readonly IFolderPickerService _folderPicker;
     private readonly IAutoUpdater _autoUpdater;
+    private readonly IDesktopEntryService _desktopEntry;
+    private readonly IToastService _toasts;
 
     public SettingsViewModel(
         ISettingsService settingsService,
         IFolderPickerService folderPicker,
         IUpdateService updateService,
-        IAutoUpdater autoUpdater)
+        IAutoUpdater autoUpdater,
+        IDesktopEntryService desktopEntry,
+        IToastService toasts)
     {
         _settingsService = settingsService;
         _folderPicker = folderPicker;
         _autoUpdater = autoUpdater;
+        _desktopEntry = desktopEntry;
+        _toasts = toasts;
 
         var settings = settingsService.Current;
 
@@ -84,7 +92,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>Why <see cref="IsNotInstalled"/> copies are not updated.</summary>
     public string NotInstalledText { get; } = OperatingSystem.IsWindows()
         ? "This copy was not installed with the installer, so it will not be updated."
-        : "Updates are installed automatically on Windows only. New versions are announced in the notifications; download them from the release page.";
+        : OperatingSystem.IsMacOS()
+            ? "Move Scroll Keeper.app to the Applications folder (or another folder you can write to) so it can update itself."
+            : "This copy was not unpacked from a release package into a folder you can write to, so it will not be updated. Install it with install.sh from the release package.";
 
     /// <summary>True when a path is entered but the folder does not exist.</summary>
     public bool IsAddonsFolderMissing =>
@@ -123,6 +133,24 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     private bool CanDownloadAndUpdate() =>
         _autoUpdater.AvailableUpdate is not null && _autoUpdater.CanInstall && !_autoUpdater.IsBusy;
+
+    /// <summary>Linux only: the "Create desktop file" section is shown.</summary>
+    public bool CanCreateDesktopEntry => _desktopEntry.IsSupported;
+
+    /// <summary>Adds Scroll Keeper to the applications menu; the result is shown as a toast.</summary>
+    [RelayCommand(CanExecute = nameof(CanCreateDesktopEntry))]
+    private async Task CreateDesktopEntryAsync()
+    {
+        try
+        {
+            var path = await _desktopEntry.CreateAsync();
+            _toasts.Show("Scroll Keeper was added to the applications menu", ToastSeverity.Success).Details = path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _toasts.Show("Could not create the desktop file", ToastSeverity.Error).Details = ex.Message;
+        }
+    }
 
     [RelayCommand(CanExecute = nameof(CanIncreaseRestartDelay))]
     private void IncreaseRestartDelay() =>

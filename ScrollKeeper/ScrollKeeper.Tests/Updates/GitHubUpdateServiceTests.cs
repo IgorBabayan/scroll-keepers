@@ -8,7 +8,8 @@ namespace ScrollKeeper.Tests.Updates;
 
 public sealed class GitHubUpdateServiceTests : IDisposable
 {
-    private const string LatestReleaseUrl = "https://api.github.com/repos/IgorBabayan/scroll-keepers/releases/latest";
+    private const string LatestPageUrl = "https://github.com/IgorBabayan/scroll-keepers/releases/latest";
+    private const string LatestReleaseUrl = "https://api.github.com/repos/IgorBabayan/scroll-keepers/releases/tags/v0.2.7";
     private const string DownloadBase = "https://github.com/IgorBabayan/scroll-keepers/releases/download/v0.2.7/";
 
     /// <summary>Every platform's package, so the asset of whichever OS runs the tests is present.</summary>
@@ -37,7 +38,7 @@ public sealed class GitHubUpdateServiceTests : IDisposable
         new(
             new HttpClient(_http),
             new Version(0, 2, 1),
-            isInstalled: true,
+            new FakeUpdateInstaller(),
             Path.Combine(_temp.Path, "Updates"),
             new Lazy<UpdateSignatureVerifier?>(() =>
                 signed ? UpdateSignatureVerifier.FromPem(_key.ExportSubjectPublicKeyInfoPem()) : null));
@@ -61,6 +62,7 @@ public sealed class GitHubUpdateServiceTests : IDisposable
             ["prerelease"] = false,
             ["assets"] = assets
         });
+        _http.Redirect(LatestPageUrl, "https://github.com/IgorBabayan/scroll-keepers/releases/tag/v0.2.7");
         _http.Add(LatestReleaseUrl, Encoding.UTF8.GetBytes(json));
 
         static object Asset(string name, long size) => new Dictionary<string, object>
