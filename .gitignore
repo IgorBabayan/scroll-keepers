@@ -63,3 +63,5 @@ dist/
 # Update signing: the private key (UPDATE_SIGNING_KEY) must never be committed.
 update-signing-key*
 *.sig
+
+*.patch
