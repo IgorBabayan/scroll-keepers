@@ -155,6 +155,23 @@
                            Foreground="{DynamicResource WarningForegroundBrush}"
                            Text="{Binding NotInstalledText}"
                            IsVisible="{Binding IsNotInstalled}" />
+
+                <!-- Desktop integration (Linux only) -->
+                <StackPanel IsVisible="{Binding CanCreateDesktopEntry}">
+                    <TextBlock Theme="{StaticResource SectionHeaderText}" Margin="0,16,0,0" Text="Desktop integration" />
+                    <DockPanel Margin="0,2,0,0" LastChildFill="True">
+                        <Button DockPanel.Dock="Right"
+                                Margin="12,0,0,0"
+                                VerticalAlignment="Center"
+                                Theme="{StaticResource DialogButton}"
+                                Content="Create desktop _file"
+                                ToolTip.Tip="Add Scroll Keeper to the applications menu"
+                                Command="{Binding CreateDesktopEntryCommand}" />
+                        <TextBlock Theme="{StaticResource SecondaryText}"
+                                   VerticalAlignment="Center"
+                                   Text="Adds Scroll Keeper to the applications menu, so it can be started and pinned like any other application." />
+                    </DockPanel>
+                </StackPanel>
             </StackPanel>
 
             <!-- ===== Toasts (bottom-right, above the content) ===== -->

@@ -38,7 +38,7 @@ public sealed class GitHubUpdateServiceTests : IDisposable
         new(
             new HttpClient(_http),
             new Version(0, 2, 1),
-            isInstalled: true,
+            new FakeUpdateInstaller(),
             Path.Combine(_temp.Path, "Updates"),
             new Lazy<UpdateSignatureVerifier?>(() =>
                 signed ? UpdateSignatureVerifier.FromPem(_key.ExportSubjectPublicKeyInfoPem()) : null));

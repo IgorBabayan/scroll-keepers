@@ -9,6 +9,7 @@ using ScrollKeeper.Presentation.Views.Settings;
 using ScrollKeeper.Services;
 using ScrollKeeper.Services.Addons;
 using ScrollKeeper.Services.Catalog;
+using ScrollKeeper.Services.Desktop;
 using ScrollKeeper.Services.Images;
 using ScrollKeeper.Services.Settings;
 using ScrollKeeper.Services.Theming;
@@ -29,6 +30,12 @@ static class ServiceCollectionExtensions
             services.AddSingleton<ISettingsService, JsonSettingsService>();
             services.AddSingleton<IThemeService, ThemeService>();
             services.AddSingleton<IUpdateService, GitHubUpdateService>();
+
+            // Linux applications menu entry (created on request from Settings).
+            if (OperatingSystem.IsLinux())
+                services.AddSingleton<IDesktopEntryService, LinuxDesktopEntryService>();
+            else
+                services.AddSingleton<IDesktopEntryService, NullDesktopEntryService>();
 
             // One HTTP client for ESOUI (catalog, archives, images).
             services.AddSingleton<HttpClient>(_ => HttpClientFactory.Create());

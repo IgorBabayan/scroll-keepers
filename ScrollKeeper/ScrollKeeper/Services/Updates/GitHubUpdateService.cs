@@ -12,8 +12,8 @@ namespace ScrollKeeper.Services.Updates;
 /// Uses the latest published GitHub Release of <c>IgorBabayan/scroll-keepers</c>
 /// (created by <c>.github/workflows/release-installer.yml</c>) as the update source.
 /// The release carries the Windows installer and the Linux / macOS packages; each platform picks its own asset.
-/// Only the Windows installer can update the app in place; on Linux and macOS a new version is announced and
-/// downloaded from the release page.
+/// The platform's <see cref="IUpdateInstaller"/> installs the downloaded file in place: the Windows installer runs
+/// silently, the Linux folder or the macOS app bundle is swapped after the app exits; either way the app restarts.
 /// Every release file has a detached signature (<c>&lt;file&gt;.sig</c>, made with <c>UPDATE_SIGNING_KEY</c>).
 /// When the app was published with <c>UPDATE_PUBLIC_KEY</c>, unsigned releases are ignored and a download is
 /// accepted only if its signature verifies; builds without a key (local development) skip the check.
@@ -25,9 +25,6 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
     private const string InstallerPrefix = "ScrollKeeper-Setup";
     private const string SignatureExtension = ".sig";
     private const int BufferSize = 81920;
-
-    /// <summary>Inno Setup always names the uninstaller of the first install like this.</summary>
-    private const string UninstallerFileName = "unins000.exe";
 
     public const string RateLimitedMessage = "GitHub's request limit was reached, please try again later.";
 
@@ -44,6 +41,7 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
 
     private readonly HttpClient _http;
     private readonly string _downloadFolder;
+    private readonly IUpdateInstaller _installer;
 
     /// <summary>The embedded <c>UPDATE_PUBLIC_KEY</c>; read on first use so it costs nothing at startup.</summary>
     private readonly Lazy<UpdateSignatureVerifier?> _verifier;
@@ -53,22 +51,22 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
             // Timeouts are controlled per call with cancellation tokens (downloads may take a while).
             new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
             Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0),
-            OperatingSystem.IsWindows() && File.Exists(Path.Combine(AppContext.BaseDirectory, UninstallerFileName)),
+            UpdateInstallers.ForCurrentPlatform(),
             Path.Combine(Path.GetTempPath(), "ScrollKeeper", "Updates"),
             new Lazy<UpdateSignatureVerifier?>(UpdateSignatureVerifier.TryLoadEmbedded))
     {
     }
 
-    /// <summary>For tests: a custom HTTP client, version, download folder and (optional) public key.</summary>
+    /// <summary>For tests: a custom HTTP client, version, installer, download folder and (optional) public key.</summary>
     internal GitHubUpdateService(
         HttpClient http,
         Version currentVersion,
-        bool isInstalled,
+        IUpdateInstaller installer,
         string downloadFolder,
         Lazy<UpdateSignatureVerifier?> verifier)
     {
         CurrentVersion = Normalize(currentVersion);
-        IsInstalled = isInstalled;
+        _installer = installer;
         _downloadFolder = downloadFolder;
         _verifier = verifier;
         _http = http;
@@ -83,7 +81,7 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
 
     public Version CurrentVersion { get; }
 
-    public bool IsInstalled { get; }
+    public bool IsInstalled => _installer.CanInstall;
 
     public async Task<UpdateInfo?> CheckForUpdateAsync(CancellationToken cancellationToken = default)
     {
@@ -256,23 +254,10 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
     public void LaunchInstaller(string installerPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installerPath);
-        if (!OperatingSystem.IsWindows())
-            throw new PlatformNotSupportedException("Updates are installed automatically on Windows only.");
+        if (!IsInstalled)
+            throw new InvalidOperationException("This copy of Scroll Keeper cannot be updated in place.");
 
-        var logPath = Path.Combine(_downloadFolder, "install.log");
-
-        // /VERYSILENT              no wizard and no progress window
-        // /CLOSEAPPLICATIONS       close this app if it is still running when files are replaced
-        // /NORESTARTAPPLICATIONS   do not let Restart Manager start it again...
-        // /RELAUNCH=1              ...because the installer script starts it itself after installation
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = installerPath,
-            Arguments = $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /RELAUNCH=1 /LOG=\"{logPath}\"",
-            // Shell execute lets Windows show the UAC prompt if the app was installed for all users.
-            UseShellExecute = true,
-            WorkingDirectory = _downloadFolder
-        });
+        _installer.Launch(installerPath);
     }
 
     public void CleanupDownloads()

@@ -2,6 +2,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using ScrollKeeper.Services.Updates;
+using ScrollKeeper.Tests.Support;
 
 namespace ScrollKeeper.Tests.Updates;
 
@@ -128,7 +129,7 @@ public sealed class LatestReleaseCheckTests
     public void ParseReleaseTag_NoLocation_ReturnsNull() => Assert.Null(GitHubUpdateService.ParseReleaseTag(null));
 
     private static GitHubUpdateService Create(FakeNetwork network, Version current) =>
-        new(new HttpClient(network), current, isInstalled: true, Path.GetTempPath(), new Lazy<UpdateSignatureVerifier?>(() => null));
+        new(new HttpClient(network), current, new FakeUpdateInstaller(), Path.GetTempPath(), new Lazy<UpdateSignatureVerifier?>(() => null));
 
     private static Func<HttpResponseMessage> Redirect(string tag) => () => new HttpResponseMessage(HttpStatusCode.Found)
     {

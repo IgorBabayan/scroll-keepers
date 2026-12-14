@@ -7,8 +7,9 @@ public interface IUpdateService
     Version CurrentVersion { get; }
 
     /// <summary>
-    /// True when the app runs from an installed copy (the Inno Setup uninstaller sits next to the exe).
-    /// Updates are never applied to development builds or unpacked copies, nor on Linux and macOS.
+    /// True when this copy can install an update in place (see <see cref="IUpdateInstaller.CanInstall"/>):
+    /// installed with the Windows installer, an unpacked Linux package, or a macOS app bundle in a writable folder.
+    /// Updates are never applied to development builds.
     /// </summary>
     bool IsInstalled { get; }
 
@@ -19,8 +20,9 @@ public interface IUpdateService
     Task<string> DownloadAsync(UpdateInfo update, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Starts the installer silently. The installer closes this app, installs the update and starts the app again,
-    /// so the caller must shut the application down right after this returns.
+    /// Starts installing the downloaded file (silent installer on Windows, folder / app bundle swap on Linux and
+    /// macOS). The installation waits for this app to exit, then starts the new version, so the caller must shut
+    /// the application down right after this returns.
     /// </summary>
     void LaunchInstaller(string installerPath);
 
