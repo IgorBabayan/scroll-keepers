@@ -100,7 +100,7 @@ public sealed class SingleInstanceGuard : IDisposable
 
         try
         {
-            // FileShare.None: a sharing violation on Windows, an exclusive flock() on Linux and macOS.
+            // FileShare.None: a sharing violation on Windows, an exclusive flock() on Linux.
             // The file itself is kept: deleting it would let two processes lock two different files.
             var stream = new FileStream(lockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
                 bufferSize: 1, FileOptions.None);

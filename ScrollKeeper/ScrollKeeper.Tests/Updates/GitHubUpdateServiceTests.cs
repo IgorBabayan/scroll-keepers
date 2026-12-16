@@ -17,9 +17,7 @@ public sealed class GitHubUpdateServiceTests : IDisposable
     [
         "ScrollKeeper-Setup-0.2.7.exe",
         "ScrollKeeper-0.2.7-linux-x64.tar.gz",
-        "ScrollKeeper-0.2.7-linux-arm64.tar.gz",
-        "ScrollKeeper-0.2.7-osx-x64.zip",
-        "ScrollKeeper-0.2.7-osx-arm64.zip"
+        "ScrollKeeper-0.2.7-linux-arm64.tar.gz"
     ];
 
     private static readonly byte[] Package = RandomNumberGenerator.GetBytes(200_000);

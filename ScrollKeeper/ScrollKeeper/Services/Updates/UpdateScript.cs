@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace ScrollKeeper.Services.Updates;
 
-/// <summary>Runs a /bin/sh script that outlives this process (Linux and macOS updates).</summary>
+/// <summary>Runs a /bin/sh script that outlives this process (Linux updates).</summary>
 internal static class UpdateScript
 {
     /// <summary>Starts <paramref name="script"/> with this process' id as $1, followed by <paramref name="args"/>.</summary>

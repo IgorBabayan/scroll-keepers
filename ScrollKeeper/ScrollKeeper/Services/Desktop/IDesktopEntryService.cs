@@ -15,7 +15,7 @@ public interface IDesktopEntryService
     Task<string> CreateAsync(CancellationToken cancellationToken = default);
 }
 
-/// <summary>Windows and macOS: no desktop files.</summary>
+/// <summary>Windows: no desktop files.</summary>
 internal sealed class NullDesktopEntryService : IDesktopEntryService
 {
     public bool IsSupported => false;

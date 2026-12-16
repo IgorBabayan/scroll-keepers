@@ -8,7 +8,7 @@ public interface IUpdateService
 
     /// <summary>
     /// True when this copy can install an update in place (see <see cref="IUpdateInstaller.CanInstall"/>):
-    /// installed with the Windows installer, an unpacked Linux package, or a macOS app bundle in a writable folder.
+    /// installed with the Windows installer, or a Linux package unpacked into a writable folder.
     /// Updates are never applied to development builds.
     /// </summary>
     bool IsInstalled { get; }
@@ -20,8 +20,8 @@ public interface IUpdateService
     Task<string> DownloadAsync(UpdateInfo update, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Starts installing the downloaded file (silent installer on Windows, folder / app bundle swap on Linux and
-    /// macOS). The installation waits for this app to exit, then starts the new version, so the caller must shut
+    /// Starts installing the downloaded file (silent installer on Windows, folder swap on Linux).
+    /// The installation waits for this app to exit, then starts the new version, so the caller must shut
     /// the application down right after this returns.
     /// </summary>
     void LaunchInstaller(string installerPath);

@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace ScrollKeeper.Tests.Build;
 
 /// <summary>
-/// Guards against build warnings coming back (deprecated action runtimes, the AVLN3001 XAML warning) and against
-/// workflows that depend on several scarce macOS runners, which leaves runs stuck in GitHub's queue until they fail.
+/// Guards against build warnings coming back (deprecated action runtimes, the AVLN3001 XAML warning) and
+/// against workflows that build for, or run on, anything but the supported platforms: Windows and Linux.
 /// </summary>
 public sealed partial class BuildConfigurationTests
 {
@@ -23,8 +23,8 @@ public sealed partial class BuildConfigurationTests
     [GeneratedRegex(@"uses:\s*(?<action>[\w.-]+/[\w.-]+)@v(?<major>\d+)", RegexOptions.CultureInvariant)]
     private static partial Regex UsesRegex();
 
-    [GeneratedRegex(@"\bmacos-[\w.-]+", RegexOptions.CultureInvariant)]
-    private static partial Regex MacOsRunnerRegex();
+    [GeneratedRegex(@"\b(?:macos|osx)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex MacOsRegex();
 
     [GeneratedRegex(@"^  (?<name>[\w-]+):[ \t]*\r?$", RegexOptions.CultureInvariant | RegexOptions.Multiline)]
     private static partial Regex JobHeaderRegex();
@@ -60,20 +60,22 @@ public sealed partial class BuildConfigurationTests
 
     [Theory]
     [MemberData(nameof(Workflows))]
-    public void Workflow_UsesASingleMacOsRunner(string workflow)
+    public void Workflow_DoesNotTargetMacOs(string workflow)
     {
-        var code = WithoutComments(ReadWorkflow(workflow));
+        var lines = WithoutComments(ReadWorkflow(workflow)).Split('\n');
 
-        // Only runner declarations count (artifact names such as test-results-macos-latest are not runners).
-        var runnerLines = code.Split('\n')
-            .Select(line => line.Trim())
-            .Where(line => line.StartsWith("runs-on:", StringComparison.Ordinal) || line.StartsWith("os:", StringComparison.Ordinal));
-        var macOsRunners = runnerLines.SelectMany(line => MacOsRunnerRegex().Matches(line)).Select(m => m.Value).ToList();
-        Assert.True(macOsRunners.Count <= 1, $"{workflow} asks for macOS runners {macOsRunners.Count} times: {string.Join(", ", macOsRunners)}");
+        // Runners (macos-latest), runtime ids (osx-arm64), packaging scripts and release notes.
+        Assert.DoesNotContain(lines, line => MacOsRegex().IsMatch(line));
+    }
 
-        // A job pinned to macOS must not fan out into a matrix: every matrix entry would be another macOS runner.
-        foreach (var (name, job) in Jobs(code).Where(j => j.Value.Contains("runs-on: macos-", StringComparison.Ordinal)))
-            Assert.False(job.Contains("strategy:", StringComparison.Ordinal), $"macOS job '{name}' in {workflow} uses a matrix.");
+    [Theory]
+    [InlineData("README.md")]
+    [InlineData("docs/index.html")]
+    public void PublicPages_DoNotOfferMacOs(string page)
+    {
+        var text = File.ReadAllText(Path.Combine(RepositoryRoot(), page));
+
+        Assert.DoesNotContain("macos", text, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -87,20 +89,20 @@ public sealed partial class BuildConfigurationTests
     }
 
     [Fact]
-    public void ReleaseWorkflow_TestsOnMacOsBeforeBuildingTheAppBundles()
+    public void ReleaseWorkflow_PublishesOnlyAfterTestsAndLinuxPackages()
     {
         var jobs = Jobs(WithoutComments(ReadWorkflow("release-installer.yml")));
 
-        var macOs = jobs["build-macos"];
-        AssertRunsBefore(macOs, "dotnet test", "dotnet publish");
-        AssertRunsBefore(macOs, "dotnet test", "installer/macos/package-app.sh");
-        Assert.Contains("osx-arm64", macOs);
-        Assert.Contains("osx-x64", macOs);
+        Assert.Equal(["build-installer", "build-linux", "test"], jobs.Keys.Order(StringComparer.Ordinal));
+        Assert.Contains("dotnet test", jobs["test"]);
+        Assert.Contains("windows-latest", jobs["test"]);
+        Assert.Contains("ubuntu-latest", jobs["test"]);
 
-        // Nothing is published unless the Windows/Linux tests and the macOS tests (inside build-macos) passed.
+        // test -> build-linux -> build-installer (which publishes the release).
         Assert.Contains("needs: test", jobs["build-linux"]);
-        Assert.Contains("needs: test", macOs);
-        Assert.Matches(@"needs:\s*\[[^\]]*\bbuild-linux\b[^\]]*\bbuild-macos\b[^\]]*\]", jobs["build-installer"]);
+        Assert.Contains("linux-x64", jobs["build-linux"]);
+        Assert.Contains("linux-arm64", jobs["build-linux"]);
+        Assert.Contains("needs: build-linux", jobs["build-installer"]);
     }
 
     [Fact]
@@ -111,7 +113,7 @@ public sealed partial class BuildConfigurationTests
         var build = Assert.Single(jobs).Value;
         AssertRunsBefore(build, "dotnet test", "dotnet build");
         Assert.Contains("fail-fast: true", build);
-        foreach (var os in new[] { "windows-latest", "ubuntu-latest", "macos-latest" })
+        foreach (var os in new[] { "windows-latest", "ubuntu-latest" })
             Assert.Contains(os, build);
     }
 
@@ -126,7 +128,7 @@ public sealed partial class BuildConfigurationTests
     private static string ReadWorkflow(string workflow) =>
         File.ReadAllText(Path.Combine(RepositoryRoot(), ".github", "workflows", workflow));
 
-    /// <summary>Drops whole-line YAML comments, so prose about macOS or timeouts never counts as configuration.</summary>
+    /// <summary>Drops whole-line YAML comments, so prose about timeouts or platforms never counts as configuration.</summary>
     private static string WithoutComments(string yaml) =>
         string.Join('\n', yaml.Split('\n').Where(line => !line.TrimStart().StartsWith('#')));
 

@@ -20,10 +20,10 @@ public partial class MainWindow : ChromeWindow
         InitializeComponent();
         DataContext = viewModel;
 
-        // F5, Ctrl+, (Cmd+, on macOS) and Ctrl+Shift+N (Cmd+Shift+N).
+        // F5, Ctrl+, and Ctrl+Shift+N.
         AddKeyBinding(Key.F5, KeyModifiers.None, viewModel.RefreshCommand);
-        AddKeyBinding(Key.OemComma, CommandModifier, viewModel.OpenSettingsCommand);
-        AddKeyBinding(Key.N, CommandModifier | KeyModifiers.Shift, viewModel.ActionCenter.ToggleCommand);
+        AddKeyBinding(Key.OemComma, KeyModifiers.Control, viewModel.OpenSettingsCommand);
+        AddKeyBinding(Key.N, KeyModifiers.Control | KeyModifiers.Shift, viewModel.ActionCenter.ToggleCommand);
 
         // Scan the AddOns folder and load the ESOUI catalog once the window is on screen.
         Opened += async (_, _) => await viewModel.InitializeAsync();

@@ -2,7 +2,7 @@
 
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
-        <!-- Cross-platform UI (Avalonia): one project builds for Windows, Linux and macOS. -->
+        <!-- Cross-platform UI (Avalonia): one project builds for Windows and Linux. -->
         <TargetFramework>net10.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>

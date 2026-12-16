@@ -209,34 +209,6 @@ public sealed class UpdateInstallerTests : IDisposable
         return File.ReadAllText(marker).Trim();
     }
 
-    // ===== macOS =====
-
-    [Theory]
-    [InlineData("/Applications/Scroll Keeper.app/Contents/MacOS/", "/Applications/Scroll Keeper.app")]
-    [InlineData("/Users/igor/Apps/Scroll Keeper.app/Contents/MacOS", "/Users/igor/Apps/Scroll Keeper.app")]
-    public void Mac_FindBundle_ReturnsTheRunningAppBundle(string appDirectory, string expected) =>
-        Assert.Equal(expected, MacUpdateInstaller.FindBundle(appDirectory));
-
-    [Theory]
-    [InlineData("/Volumes/Scroll Keeper/Scroll Keeper.app/Contents/MacOS/")] // still on the disk image
-    [InlineData("/private/var/folders/x/AppTranslocation/1234/d/Scroll Keeper.app/Contents/MacOS/")] // Gatekeeper copy
-    [InlineData("/Users/igor/src/ScrollKeeper/bin/Debug/net10.0/")] // development build
-    [InlineData("/Users/igor/Contents/MacOS/")] // not inside a bundle
-    public void Mac_FindBundle_IgnoresCopiesThatCannotBeReplaced(string appDirectory) =>
-        Assert.Null(MacUpdateInstaller.FindBundle(appDirectory));
-
-    [Fact]
-    public void Mac_CannotInstall_OutsideABundle() =>
-        Assert.False(new MacUpdateInstaller(_temp.Path).CanInstall);
-
-    [Fact]
-    public void Mac_Script_UnpacksWithDittoAndReopensTheApp()
-    {
-        Assert.Contains("ditto -x -k \"$PACKAGE\"", MacUpdateInstaller.InstallScript);
-        Assert.Contains("mv \"$APP.old\" \"$APP\"", MacUpdateInstaller.InstallScript); // rollback
-        Assert.Contains("open \"$APP\"", MacUpdateInstaller.InstallScript);
-    }
-
     // ===== Script runner =====
 
     [Fact]

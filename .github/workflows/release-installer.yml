@@ -1,7 +1,7 @@
 name: Release - installers
 
 # Runs once for every change that lands on the `release` branch (a merged pull request or a direct push):
-# builds the Windows installer, the Linux packages (x64, arm64) and the macOS app (Apple Silicon, Intel), then publishes
+# builds the Windows installer and the Linux packages (x64, arm64), then publishes
 #   - all of them as a GitHub Release marked "Latest" (shown in the repo's "Releases" panel; the app's auto-update
 #     reads it and picks the file for its platform),
 #   - the Windows installer as the "ScrollKeeper" package in GitHub Packages (shown in the repo's "Packages" panel).
@@ -10,9 +10,7 @@ name: Release - installers
 # secret, and every app build embeds UPDATE_PUBLIC_KEY (secret or variable) to verify the updates it downloads.
 # Both are required; the run fails before publishing anything if either is missing or they do not match.
 # See installer/update-signing.sh for creating the key pair.
-# The unit tests run on Windows, Linux and macOS; nothing is published unless all of them pass.
-# macOS runners are scarce on GitHub (jobs can wait in the queue and never start), so everything that needs macOS -
-# its unit tests and both app bundles - runs in one job: a release asks for a single macOS runner instead of three.
+# The unit tests run on Windows and Linux; nothing is published unless all of them pass.
 on:
   push:
     branches: [release]
@@ -34,7 +32,6 @@ env:
 
 jobs:
   # ===== Unit tests (Windows, Linux): must pass before any installer is built or published =====
-  # The macOS tests run inside build-macos, before its bundles are built.
   test:
     name: Test (${{ matrix.os }})
     timeout-minutes: 20
@@ -122,81 +119,10 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  # ===== macOS: unit tests, then "Scroll Keeper.app" (ad-hoc signed) for Apple Silicon and Intel,
-  # zipped as ScrollKeeper-<version>-osx-<arch>.zip. One job = one macOS runner for the whole release. =====
-  build-macos:
-    name: Test and build (macOS)
-    runs-on: macos-latest
-    needs: test
-    timeout-minutes: 45
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Test
-        run: dotnet test ScrollKeeper/ScrollKeeper.sln -c ${{ env.CONFIGURATION }} --logger trx --results-directory TestResults
-
-      - name: Upload test results
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: test-results-macos-latest
-          path: TestResults/*.trx
-          if-no-files-found: ignore
-
-      - name: Compute version
-        id: version
-        shell: bash
-        run: |
-          base=$(sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' "$PROJECT" | head -n 1)
-          base=${base:-0.1}
-          IFS=. read -r major minor _ <<< "$base"
-          version="$major.$minor.$GITHUB_RUN_NUMBER"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Version: $version"
-
-      - name: Embed the update public key
-        shell: bash
-        env:
-          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
-        run: |
-          bash installer/update-signing.sh public-key "$RUNNER_TEMP/update-public-key.pem"
-          echo "UPDATE_PUBLIC_KEY_FILE=$RUNNER_TEMP/update-public-key.pem" >> "$GITHUB_ENV"
-
-      - name: Publish and build the app bundles (Apple Silicon, Intel)
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          for rid in osx-arm64 osx-x64; do
-            dotnet publish "$PROJECT" \
-              -c "$CONFIGURATION" \
-              -r "$rid" \
-              --self-contained true \
-              "-p:Version=$VERSION" \
-              -p:DebugType=none \
-              "-p:UpdatePublicKeyFile=$UPDATE_PUBLIC_KEY_FILE" \
-              -o "publish/$rid"
-            bash installer/macos/package-app.sh "publish/$rid" "$VERSION" "$rid" dist
-          done
-
-      - name: Upload workflow artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: ScrollKeeper-${{ steps.version.outputs.version }}-osx
-          path: dist/*.zip
-          if-no-files-found: error
-
   # ===== Windows: Inno Setup installer, then the GitHub Release with every platform's file =====
   build-installer:
     runs-on: windows-latest
-    needs: [build-linux, build-macos]
+    needs: build-linux
     timeout-minutes: 45
 
     steps:
@@ -276,7 +202,7 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
 
-      - name: Download Linux and macOS packages
+      - name: Download Linux packages
         uses: actions/download-artifact@v7
         with:
           pattern: ScrollKeeper-${{ steps.version.outputs.version }}-*
@@ -288,7 +214,7 @@ jobs:
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
-        run: bash installer/update-signing.sh sign dist/*.exe dist/*.tar.gz dist/*.zip
+        run: bash installer/update-signing.sh sign dist/*.exe dist/*.tar.gz
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
@@ -301,7 +227,6 @@ jobs:
 
             - **Windows**: `ScrollKeeper-Setup-${{ steps.version.outputs.version }}.exe` (installs and updates itself).
             - **Linux**: `ScrollKeeper-${{ steps.version.outputs.version }}-linux-x64.tar.gz` (or `-linux-arm64`): extract it and run `./install.sh`, or start `ScrollKeeper` directly.
-            - **macOS**: `ScrollKeeper-${{ steps.version.outputs.version }}-osx-arm64.zip` (Apple Silicon) or `-osx-x64.zip` (Intel): unzip and move *Scroll Keeper* to Applications. The app is not notarized: on the first start, right-click it and choose *Open* (or run `xattr -dr com.apple.quarantine "/Applications/Scroll Keeper.app"`).
 
             Every file has a detached signature (`<file>.sig`, ECDSA/RSA over SHA-256) that the app checks before installing an update.
           generate_release_notes: true
@@ -309,7 +234,6 @@ jobs:
           files: |
             dist/*.exe
             dist/*.tar.gz
-            dist/*.zip
             dist/*.sig
           fail_on_unmatched_files: true
 

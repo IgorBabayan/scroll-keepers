@@ -8,7 +8,7 @@ public enum AppTheme
 
 /// <summary>
 /// Applies the Claude palette (Themes/Colors/Claude*.axaml). Like Claude for desktop, it follows the
-/// operating system's light / dark mode (Windows app mode, macOS appearance, the Linux desktop's color scheme)
+/// operating system's light / dark mode (Windows app mode, the Linux desktop's color scheme)
 /// and switches live when it changes.
 /// </summary>
 public interface IThemeService

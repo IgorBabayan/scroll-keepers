@@ -8,12 +8,12 @@
 
     <!--
         Fonts. Each list is tried in order, so every platform gets a native face:
-        Windows (Segoe UI), macOS (Helvetica Neue / Menlo), Linux (Ubuntu, Cantarell, Noto, DejaVu).
+        Windows (Segoe UI), Linux (Ubuntu, Cantarell, Noto, DejaVu).
         The body text falls back to the bundled Inter font, everything else to the system default ($Default).
     -->
-    <FontFamily x:Key="BodyFont">Segoe UI Variable Text, Segoe UI, Helvetica Neue, Ubuntu, Cantarell, Noto Sans, fonts:Inter#Inter, $Default</FontFamily>
+    <FontFamily x:Key="BodyFont">Segoe UI Variable Text, Segoe UI, Ubuntu, Cantarell, Noto Sans, fonts:Inter#Inter, $Default</FontFamily>
     <FontFamily x:Key="HeadingFont">Georgia, Cambria, Times New Roman, Noto Serif, DejaVu Serif, Liberation Serif, $Default</FontFamily>
-    <FontFamily x:Key="MonospaceFont">Cascadia Mono, Consolas, Menlo, SF Mono, DejaVu Sans Mono, Liberation Mono, Courier New, $Default</FontFamily>
+    <FontFamily x:Key="MonospaceFont">Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, Courier New, $Default</FontFamily>
 
     <!--
         Icons: outline glyphs on a 24 x 24 grid, drawn by controls:Icon with a round stroke.

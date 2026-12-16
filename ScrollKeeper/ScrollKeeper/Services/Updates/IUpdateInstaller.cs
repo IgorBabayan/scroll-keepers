@@ -6,14 +6,14 @@ namespace ScrollKeeper.Services.Updates;
 public interface IUpdateInstaller
 {
     /// <summary>
-    /// True when this copy can install an update in place: the Windows installer was used, the Linux package was
-    /// unpacked (install.sh) into a writable folder, or the macOS app bundle sits in a writable folder.
-    /// Development builds, copies run from a read-only place or a mounted image are never updated.
+    /// True when this copy can install an update in place: the Windows installer was used, or the Linux package
+    /// was unpacked (install.sh) into a writable folder.
+    /// Development builds and copies run from a read-only place are never updated.
     /// </summary>
     bool CanInstall { get; }
 
     /// <summary>
-    /// Starts installing <paramref name="packagePath"/> (installer, .tar.gz or .zip). The installation waits for this
+    /// Starts installing <paramref name="packagePath"/> (installer or .tar.gz). The installation waits for this
     /// process to exit and starts the new version afterwards, so the caller must shut down right after this returns.
     /// </summary>
     void Launch(string packagePath);
@@ -30,8 +30,6 @@ internal static class UpdateInstallers
             return new WindowsUpdateInstaller(baseDirectory);
         if (OperatingSystem.IsLinux())
             return new LinuxUpdateInstaller(baseDirectory);
-        if (OperatingSystem.IsMacOS())
-            return new MacUpdateInstaller(baseDirectory);
 
         return new NullUpdateInstaller();
     }

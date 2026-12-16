@@ -28,7 +28,6 @@
             <!-- ===== Title bar ===== -->
             <Border x:Name="TitleBar"
                     Grid.Row="0"
-                    Padding="{x:Static controls:PlatformChrome.TitleBarPadding}"
                     Background="{DynamicResource TitleBarBackgroundBrush}">
                 <Panel>
                     <TextBlock x:Name="TitleText"
@@ -39,8 +38,7 @@
                     <Button HorizontalAlignment="Right"
                             Theme="{StaticResource CloseCaptionButton}"
                             ToolTip.Tip="Close"
-                            Click="OnCancel"
-                            IsVisible="{x:Static controls:PlatformChrome.HasCaptionButtons}">
+                            Click="OnCancel">
                         <controls:Icon IconSize="11" StrokeThickness="1.6" Data="{StaticResource CloseGeometry}" />
                     </Button>
                 </Panel>

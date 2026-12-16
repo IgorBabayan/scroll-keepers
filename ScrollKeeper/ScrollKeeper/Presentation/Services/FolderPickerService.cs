@@ -2,7 +2,7 @@ using Avalonia.Platform.Storage;
 
 namespace ScrollKeeper.Presentation.Services;
 
-/// <summary>The folder dialog of the operating system (Windows, macOS, or the GTK / portal dialog on Linux).</summary>
+/// <summary>The folder dialog of the operating system (Windows, or the GTK / portal dialog on Linux).</summary>
 public sealed class FolderPickerService : IFolderPickerService
 {
     public async Task<string?> PickFolderAsync(string title, string? initialDirectory = null)
