@@ -1,9 +1,8 @@
 name: Build
 
-# Manual compile check only (Actions tab -> Build -> Run workflow), on Windows, Linux and macOS.
+# Manual compile check only (Actions tab -> Build -> Run workflow), on Windows and Linux.
 # Each platform runs the unit tests (ScrollKeeper.Tests) first and builds only after they pass; one failing
-# platform cancels the others. Tests and build share one job per platform, so the run needs a single macOS runner
-# (macOS runners are scarce on GitHub and a queued job may never start).
+# platform cancels the other. Tests and build share one job per platform.
 # Pushes to `development` no longer trigger a build; the installers are built when `release` changes
 # (see release-installer.yml).
 on:
@@ -21,10 +20,10 @@ jobs:
     name: Test and build (${{ matrix.os }})
     timeout-minutes: 30
     strategy:
-      # One failing platform is enough to block the build: stop the others early.
+      # One failing platform is enough to block the build: stop the other early.
       fail-fast: true
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6

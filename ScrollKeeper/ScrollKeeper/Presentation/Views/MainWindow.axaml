@@ -16,8 +16,7 @@
 
     <!--
         The title bar is drawn by the app (see ChromeWindow): drag to move, double-click to maximize,
-        resizing from the edges. Notifications / Settings / Minimize / Maximize / Close are in the title bar
-        (on macOS the system traffic lights replace Minimize / Maximize / Close).
+        resizing from the edges. Notifications / Settings / Minimize / Maximize / Close are in the title bar.
     -->
     <Border x:Name="RootBorder"
             BorderBrush="{DynamicResource WindowBorderBrush}"
@@ -27,7 +26,6 @@
             <!-- ===== Title bar ===== -->
             <Border x:Name="TitleBar"
                     Grid.Row="0"
-                    Padding="{x:Static controls:PlatformChrome.TitleBarPadding}"
                     Background="{DynamicResource TitleBarBackgroundBrush}">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                     <!-- icon + title | free drag area | custom buttons | min / max / close -->
@@ -98,14 +96,12 @@
                         </Button>
                         <Rectangle Width="1"
                                    Margin="4,8"
-                                   Fill="{DynamicResource WindowBorderBrush}"
-                                   IsVisible="{x:Static controls:PlatformChrome.HasCaptionButtons}" />
+                                   Fill="{DynamicResource WindowBorderBrush}" />
                     </StackPanel>
 
                     <!-- Standard caption buttons -->
                     <StackPanel Grid.Column="3"
-                                Orientation="Horizontal"
-                                IsVisible="{x:Static controls:PlatformChrome.HasCaptionButtons}">
+                                Orientation="Horizontal">
                         <Button Theme="{StaticResource CaptionButton}"
                                 ToolTip.Tip="Minimize"
                                 AutomationProperties.Name="Minimize"

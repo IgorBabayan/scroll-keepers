@@ -11,9 +11,9 @@ namespace ScrollKeeper.Services.Updates;
 /// <summary>
 /// Uses the latest published GitHub Release of <c>IgorBabayan/scroll-keepers</c>
 /// (created by <c>.github/workflows/release-installer.yml</c>) as the update source.
-/// The release carries the Windows installer and the Linux / macOS packages; each platform picks its own asset.
+/// The release carries the Windows installer and the Linux packages; each platform picks its own asset.
 /// The platform's <see cref="IUpdateInstaller"/> installs the downloaded file in place: the Windows installer runs
-/// silently, the Linux folder or the macOS app bundle is swapped after the app exits; either way the app restarts.
+/// silently, the Linux folder is swapped after the app exits; either way the app restarts.
 /// Every release file has a detached signature (<c>&lt;file&gt;.sig</c>, made with <c>UPDATE_SIGNING_KEY</c>).
 /// When the app was published with <c>UPDATE_PUBLIC_KEY</c>, unsigned releases are ignored and a download is
 /// accepted only if its signature verifies; builds without a key (local development) skip the check.
@@ -347,7 +347,7 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
     private static bool IsSignature(AssetDto asset) =>
         asset.Name?.EndsWith(SignatureExtension, StringComparison.OrdinalIgnoreCase) == true;
 
-    /// <summary>The asset for this platform: the Windows installer, or the Linux / macOS package of this CPU.</summary>
+    /// <summary>The asset for this platform: the Windows installer, or the Linux package of this CPU.</summary>
     private static AssetDto? SelectAsset(IReadOnlyList<AssetDto>? assets)
     {
         if (assets is null)
@@ -363,10 +363,9 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
                    ?? (installers.Count == 1 ? installers[0] : null);
         }
 
-        // ScrollKeeper-<version>-linux-x64.tar.gz, ScrollKeeper-<version>-osx-arm64.zip, ...
-        var os = OperatingSystem.IsMacOS() ? "osx" : "linux";
+        // ScrollKeeper-<version>-linux-x64.tar.gz or ScrollKeeper-<version>-linux-arm64.tar.gz
         var architecture = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64";
-        var suffix = $"-{os}-{architecture}.";
+        var suffix = $"-linux-{architecture}.";
 
         // "...-linux-x64.tar.gz.sig" also contains the suffix: signatures are never the package.
         return assets.FirstOrDefault(a =>

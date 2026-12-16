@@ -8,9 +8,8 @@ using SkiaSharp;
 namespace ScrollKeeper.Services.Images;
 
 /// <summary>
-/// Disk cache in <c>%LOCALAPPDATA%\ScrollKeeper\Cache\Images</c> (<c>~/.local/share</c> on Linux,
-/// <c>~/Library/Application Support</c> on macOS) plus an in-memory cache of decoded bitmaps (immutable, safe to use
-/// from any thread). Downloads are limited to a few at a time so scrolling
+/// Disk cache in <c>%LOCALAPPDATA%\ScrollKeeper\Cache\Images</c> (<c>~/.local/share</c> on Linux)
+/// plus an in-memory cache of decoded bitmaps (immutable, safe to use from any thread). Downloads are limited to a few at a time so scrolling
 /// through thousands of addons does not flood ESOUI.
 /// </summary>
 /// <remarks>

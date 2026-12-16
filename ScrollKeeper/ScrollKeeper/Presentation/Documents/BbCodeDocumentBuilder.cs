@@ -489,7 +489,7 @@ internal sealed class BbCodeDocumentBuilder
 
         try
         {
-            // Shell execute opens the default browser / mail app on every platform (xdg-open on Linux, open on macOS).
+            // Shell execute opens the default browser / mail app on every platform (xdg-open on Linux).
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)

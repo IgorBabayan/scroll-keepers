@@ -41,7 +41,7 @@ public static class EsoPaths
     }
 
     /// <summary>
-    /// Documents folders the game may write to: the user's own (Windows, macOS, and Wine setups that link it), then on
+    /// Documents folders the game may write to: the user's own (Windows, and Wine setups that link it), then on
     /// Linux the <c>Documents</c> folder of the Steam Proton prefix (native and Flatpak Steam) and of the default Wine prefix.
     /// </summary>
     private static IEnumerable<string> DocumentsFolders()

@@ -206,8 +206,8 @@ public sealed partial class AutoUpdater(
         }
         else
         {
-            // Not an installed copy (e.g. run from the build folder, or Linux / macOS, where updates are not
-            // installed automatically): the update cannot be installed in place.
+            // Not an installed copy (e.g. run from the build folder or a read-only one): the update cannot be
+            // installed in place.
             notifications.Set(AppUpdateKey, $"Scroll Keeper {version} is available", ToastSeverity.Info,
                 OperatingSystem.IsWindows()
                     ? "Install it with the installer from the release page."

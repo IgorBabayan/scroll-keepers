@@ -62,10 +62,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>Where the game keeps its AddOns folder on this operating system.</summary>
     public string AddonsFolderHint { get; } = OperatingSystem.IsWindows()
         ? @"The Elder Scrolls Online AddOns folder, usually Documents\Elder Scrolls Online\live\AddOns (liveeu for the EU server)."
-        : OperatingSystem.IsMacOS()
-            ? "The Elder Scrolls Online AddOns folder, usually Documents/Elder Scrolls Online/live/AddOns (liveeu for the EU server)."
-            : "The Elder Scrolls Online AddOns folder: Documents/Elder Scrolls Online/live/AddOns (liveeu for the EU server) "
-              + "inside the Wine or Steam Proton prefix of the game, e.g. steamapps/compatdata/306130/pfx/drive_c/users/steamuser.";
+        : "The Elder Scrolls Online AddOns folder: Documents/Elder Scrolls Online/live/AddOns (liveeu for the EU server) "
+          + "inside the Wine or Steam Proton prefix of the game, e.g. steamapps/compatdata/306130/pfx/drive_c/users/steamuser.";
 
     /// <summary>Text of the "Seconds before auto-restart" box; digits only (see NumericInput).</summary>
     [ObservableProperty]
@@ -92,9 +90,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     /// <summary>Why <see cref="IsNotInstalled"/> copies are not updated.</summary>
     public string NotInstalledText { get; } = OperatingSystem.IsWindows()
         ? "This copy was not installed with the installer, so it will not be updated."
-        : OperatingSystem.IsMacOS()
-            ? "Move Scroll Keeper.app to the Applications folder (or another folder you can write to) so it can update itself."
-            : "This copy was not unpacked from a release package into a folder you can write to, so it will not be updated. Install it with install.sh from the release package.";
+        : "This copy was not unpacked from a release package into a folder you can write to, so it will not be updated. Install it with install.sh from the release package.";
 
     /// <summary>True when a path is entered but the folder does not exist.</summary>
     public bool IsAddonsFolderMissing =>
