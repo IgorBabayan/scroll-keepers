@@ -3,6 +3,7 @@
              xmlns:controls="using:ScrollKeeper.Presentation.Controls"
              xmlns:toasts="using:ScrollKeeper.Presentation.Services.Toasts"
              x:Class="ScrollKeeper.Presentation.Views.Toasts.ToastHost"
+             x:DataType="toasts:IToastService"
              HorizontalAlignment="Right"
              VerticalAlignment="Bottom"
              Margin="16">

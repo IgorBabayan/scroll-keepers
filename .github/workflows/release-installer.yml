@@ -11,6 +11,9 @@ name: Release - installers
 # Both are required; the run fails before publishing anything if either is missing or they do not match.
 # See installer/update-signing.sh for creating the key pair.
 # The unit tests run on Windows and Linux; nothing is published unless all of them pass.
+# The app is compiled ahead of time (Native AOT, <PublishAot> in the project): one native executable per platform
+# instead of the .NET runtime plus assemblies. Native AOT cannot cross-compile, so every platform is published on
+# a runner of its own operating system and CPU.
 on:
   push:
     branches: [release]
@@ -61,14 +64,20 @@ jobs:
           path: TestResults/*.trx
           if-no-files-found: ignore
 
-  # ===== Linux: self-contained build packed as ScrollKeeper-<version>-linux-<arch>.tar.gz =====
+  # ===== Linux: Native AOT build packed as ScrollKeeper-<version>-linux-<arch>.tar.gz =====
   build-linux:
-    runs-on: ubuntu-latest
+    # The oldest Ubuntu runners on purpose: a native executable needs at least the glibc it was linked against,
+    # so building on the newest release would lock out older distributions.
+    runs-on: ${{ matrix.runner }}
     needs: test
     timeout-minutes: 30
     strategy:
       matrix:
-        rid: [linux-x64, linux-arm64]
+        include:
+          - rid: linux-x64
+            runner: ubuntu-22.04
+          - rid: linux-arm64
+            runner: ubuntu-22.04-arm
 
     steps:
       - name: Checkout
@@ -98,16 +107,30 @@ jobs:
           bash installer/update-signing.sh public-key "$RUNNER_TEMP/update-public-key.pem"
           echo "UPDATE_PUBLIC_KEY_FILE=$RUNNER_TEMP/update-public-key.pem" >> "$GITHUB_ENV"
 
-      - name: Publish (self-contained)
+      - name: Install the native toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+
+      - name: Publish (Native AOT)
         run: >
           dotnet publish ${{ env.PROJECT }}
           -c ${{ env.CONFIGURATION }}
           -r ${{ matrix.rid }}
-          --self-contained true
           -p:Version=${{ steps.version.outputs.version }}
           -p:DebugType=none
           "-p:UpdatePublicKeyFile=${{ env.UPDATE_PUBLIC_KEY_FILE }}"
           -o publish/${{ matrix.rid }}
+
+      - name: Verify the native build
+        shell: bash
+        run: |
+          # A managed (JIT) publish would still "work" but start several times slower: fail instead of shipping it.
+          test -x "publish/${{ matrix.rid }}/ScrollKeeper"
+          if compgen -G "publish/${{ matrix.rid }}/*.dll" > /dev/null; then
+            echo "::error::The publish folder contains managed assemblies: Native AOT was not applied."
+            exit 1
+          fi
 
       - name: Package
         run: bash installer/linux/package.sh publish/${{ matrix.rid }} ${{ steps.version.outputs.version }} ${{ matrix.rid }} dist
@@ -158,17 +181,27 @@ jobs:
       - name: Restore
         run: dotnet restore ${{ env.PROJECT }} -r ${{ env.RUNTIME }}
 
-      - name: Publish (self-contained)
+      # Native AOT links with MSVC ("Desktop development with C++"), which the windows-latest image includes.
+      - name: Publish (Native AOT)
         run: >
           dotnet publish ${{ env.PROJECT }}
           -c ${{ env.CONFIGURATION }}
           -r ${{ env.RUNTIME }}
-          --self-contained true
           --no-restore
           -p:Version=${{ steps.version.outputs.version }}
           -p:DebugType=none
           "-p:UpdatePublicKeyFile=${{ env.UPDATE_PUBLIC_KEY_FILE }}"
           -o publish
+
+      - name: Verify the native build
+        shell: pwsh
+        run: |
+          # A managed (JIT) publish would still "work" but start several times slower: fail instead of shipping it.
+          if (-not (Test-Path publish\ScrollKeeper.exe)) { Write-Error 'ScrollKeeper.exe was not published.'; exit 1 }
+          if (Test-Path publish\ScrollKeeper.dll) {
+            Write-Error 'The publish folder contains ScrollKeeper.dll: Native AOT was not applied.'
+            exit 1
+          }
 
       - name: Install Inno Setup
         shell: pwsh

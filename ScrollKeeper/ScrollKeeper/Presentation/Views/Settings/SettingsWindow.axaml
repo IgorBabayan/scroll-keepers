@@ -4,6 +4,8 @@
                       xmlns:behaviors="using:ScrollKeeper.Presentation.Behaviors"
                       xmlns:toastViews="using:ScrollKeeper.Presentation.Views.Toasts"
                       x:Class="ScrollKeeper.Presentation.Views.Settings.SettingsWindow"
+                      xmlns:settings="using:ScrollKeeper.Presentation.ViewModels.Settings"
+                      x:DataType="settings:SettingsViewModel"
                       Title="Settings"
                       Width="560"
                       SizeToContent="Height"

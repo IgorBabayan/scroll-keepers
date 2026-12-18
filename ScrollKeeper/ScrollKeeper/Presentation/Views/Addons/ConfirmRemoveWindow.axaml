@@ -2,6 +2,8 @@
                       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                       xmlns:controls="using:ScrollKeeper.Presentation.Controls"
                       x:Class="ScrollKeeper.Presentation.Views.Addons.ConfirmRemoveWindow"
+                      xmlns:views="using:ScrollKeeper.Presentation.Views.Addons"
+                      x:DataType="views:ConfirmRemoveWindow"
                       Title="Remove addon"
                       Width="480"
                       MaxHeight="640"

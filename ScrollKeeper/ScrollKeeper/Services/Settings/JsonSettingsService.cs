@@ -1,13 +1,12 @@
 using System.IO;
 using System.Text.Json;
+using ScrollKeeper.Services.Serialization;
 
 namespace ScrollKeeper.Services.Settings;
 
 /// <summary>Stores settings as JSON in <c>%APPDATA%\ScrollKeeper\settings.json</c>.</summary>
 public sealed class JsonSettingsService : ISettingsService
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
-
     private readonly string _filePath = Path.Combine(AppPaths.RoamingFolder, "settings.json");
 
     public JsonSettingsService()
@@ -32,7 +31,7 @@ public sealed class JsonSettingsService : ISettingsService
 
         // Write to a temp file first so a crash mid-write never leaves a corrupted settings file.
         var tempPath = _filePath + ".tmp";
-        File.WriteAllText(tempPath, JsonSerializer.Serialize(settings, SerializerOptions));
+        File.WriteAllText(tempPath, JsonSerializer.Serialize(settings, StorageJsonContext.Default.AppSettings));
         File.Move(tempPath, _filePath, overwrite: true);
 
         Current = settings;
@@ -46,7 +45,7 @@ public sealed class JsonSettingsService : ISettingsService
             if (!File.Exists(_filePath))
                 return new AppSettings();
 
-            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_filePath), SerializerOptions)
+            return JsonSerializer.Deserialize(File.ReadAllText(_filePath), StorageJsonContext.Default.AppSettings)
                    ?? new AppSettings();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

@@ -5,6 +5,7 @@
                       xmlns:documents="using:ScrollKeeper.Presentation.Documents"
                       xmlns:toastViews="using:ScrollKeeper.Presentation.Views.Toasts"
                       x:Class="ScrollKeeper.Presentation.Views.Addons.AddonDetailsWindow"
+                      x:DataType="addons:AddonDetailsViewModel"
                       Title="{Binding Title}"
                       Width="920"
                       Height="680"

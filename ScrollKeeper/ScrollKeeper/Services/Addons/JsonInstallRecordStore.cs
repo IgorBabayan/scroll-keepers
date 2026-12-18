@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using ScrollKeeper.Services.Serialization;
 using ScrollKeeper.Services.Settings;
 
 namespace ScrollKeeper.Services.Addons;
@@ -10,8 +11,6 @@ namespace ScrollKeeper.Services.Addons;
 /// </summary>
 public sealed class JsonInstallRecordStore : IInstallRecordStore
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
-
     private readonly Lock _lock = new();
     private readonly string _filePath;
     private Dictionary<string, Dictionary<string, InstallRecord>>? _data;
@@ -102,7 +101,7 @@ public sealed class JsonInstallRecordStore : IInstallRecordStore
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
         var temp = _filePath + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(data, SerializerOptions));
+        File.WriteAllText(temp, JsonSerializer.Serialize(data, StorageJsonContext.Default.InstallRecordsByFolder));
         File.Move(temp, _filePath, overwrite: true);
     }
 
@@ -115,8 +114,8 @@ public sealed class JsonInstallRecordStore : IInstallRecordStore
         {
             if (File.Exists(_filePath))
             {
-                var loaded = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, InstallRecord>>>(
-                    File.ReadAllText(_filePath), SerializerOptions);
+                var loaded = JsonSerializer.Deserialize(
+                    File.ReadAllText(_filePath), StorageJsonContext.Default.InstallRecordsByFolder);
                 if (loaded is not null)
                 {
                     return _data = loaded.ToDictionary(

@@ -3,6 +3,8 @@
              xmlns:controls="using:ScrollKeeper.Presentation.Controls"
              xmlns:notifications="using:ScrollKeeper.Presentation.Services.Notifications"
              x:Class="ScrollKeeper.Presentation.Views.Shell.ActionCenterView"
+             xmlns:shell="using:ScrollKeeper.Presentation.ViewModels.Shell"
+             x:DataType="shell:ActionCenterViewModel"
              FontFamily="{StaticResource BodyFont}">
 
     <!--
