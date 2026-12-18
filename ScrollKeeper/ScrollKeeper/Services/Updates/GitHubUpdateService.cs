@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ScrollKeeper.Services.Updates;
 
@@ -33,11 +34,6 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
     /// <summary>Redirects to <c>.../releases/tag/&lt;tag&gt;</c>; not counted against the GitHub API rate limit.</summary>
     internal static readonly Uri LatestReleasePageUri =
         new($"https://github.com/{Owner}/{Repository}/releases/latest");
-
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
-    };
 
     private readonly HttpClient _http;
     private readonly string _downloadFolder;
@@ -106,7 +102,7 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
         response.EnsureSuccessStatusCode();
 
         await using var json = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        var release = await JsonSerializer.DeserializeAsync<ReleaseDto>(json, SerializerOptions, cancellationToken)
+        var release = await JsonSerializer.DeserializeAsync(json, GitHubJsonContext.Default.ReleaseDto, cancellationToken)
             .ConfigureAwait(false);
 
         if (release is null || release.Draft || release.Prerelease || !TryParseVersion(release.TagName, out var latest))
@@ -417,18 +413,23 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
         }
     }
 
-    // ===== GitHub API payload (only the fields we use) =====
+    // ===== GitHub API payload (only the fields we use; internal for GitHubJsonContext) =====
 
-    private sealed record ReleaseDto(
+    internal sealed record ReleaseDto(
         string? TagName,
         string? HtmlUrl,
         bool Draft,
         bool Prerelease,
         IReadOnlyList<AssetDto>? Assets);
 
-    private sealed record AssetDto(
+    internal sealed record AssetDto(
         string? Name,
         string? BrowserDownloadUrl,
         long Size,
         string? Digest);
 }
+
+/// <summary>Source-generated JSON metadata of the GitHub payload (snake_case names): no reflection, as Native AOT requires.</summary>
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
+[JsonSerializable(typeof(GitHubUpdateService.ReleaseDto))]
+internal sealed partial class GitHubJsonContext : JsonSerializerContext;

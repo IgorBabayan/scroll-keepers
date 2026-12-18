@@ -4,6 +4,8 @@
                       xmlns:toastViews="using:ScrollKeeper.Presentation.Views.Toasts"
                       xmlns:shellViews="using:ScrollKeeper.Presentation.Views.Shell"
                       x:Class="ScrollKeeper.Presentation.Views.MainWindow"
+                      xmlns:shell="using:ScrollKeeper.Presentation.ViewModels.Shell"
+                      x:DataType="shell:MainViewModel"
                       Title="Scroll Keeper"
                       Width="1100"
                       Height="720"

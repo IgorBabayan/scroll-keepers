@@ -86,7 +86,7 @@ public sealed class EsoUiCatalog(HttpClient http) : IAddonCatalog
     internal static AddonCatalogSnapshot Parse(byte[] fileListJson, byte[]? categoryListJson, bool isFromCache)
     {
         ThrowIfApiError(fileListJson);
-        var files = JsonSerializer.Deserialize<List<FileListDto>>(fileListJson) ?? [];
+        var files = JsonSerializer.Deserialize(fileListJson, EsoUiJsonContext.Default.ListFileListDto) ?? [];
 
         var addons = files
             .Where(f => !string.IsNullOrWhiteSpace(f.Id) && !string.IsNullOrWhiteSpace(f.Name))
@@ -98,7 +98,7 @@ public sealed class EsoUiCatalog(HttpClient http) : IAddonCatalog
         {
             try
             {
-                foreach (var c in JsonSerializer.Deserialize<List<CategoryDto>>(categoryListJson) ?? [])
+                foreach (var c in JsonSerializer.Deserialize(categoryListJson, EsoUiJsonContext.Default.ListCategoryDto) ?? [])
                 {
                     if (string.IsNullOrWhiteSpace(c.Id))
                         continue;
@@ -122,7 +122,7 @@ public sealed class EsoUiCatalog(HttpClient http) : IAddonCatalog
     internal static AddonDetails ParseDetails(byte[] json, string addonId)
     {
         ThrowIfApiError(json);
-        var dto = (JsonSerializer.Deserialize<List<FileDetailsDto>>(json) ?? []).FirstOrDefault()
+        var dto = (JsonSerializer.Deserialize(json, EsoUiJsonContext.Default.ListFileDetailsDto) ?? []).FirstOrDefault()
                   ?? throw new InvalidDataException($"ESOUI returned no details for addon {addonId}.");
 
         return new AddonDetails(
@@ -197,13 +197,15 @@ public sealed class EsoUiCatalog(HttpClient http) : IAddonCatalog
             Feeds feeds;
             try
             {
-                var global = JsonSerializer.Deserialize<GlobalConfigDto>(
-                    await GetBytesAsync(GlobalConfigUrl, cancellationToken).ConfigureAwait(false));
+                var global = JsonSerializer.Deserialize(
+                    await GetBytesAsync(GlobalConfigUrl, cancellationToken).ConfigureAwait(false),
+                    EsoUiJsonContext.Default.GlobalConfigDto);
                 var gameConfigUrl = global?.Games?.FirstOrDefault(g => g.GameId == GameId)?.GameConfig;
                 var game = gameConfigUrl is null
                     ? null
-                    : JsonSerializer.Deserialize<GameConfigDto>(
-                        await GetBytesAsync(gameConfigUrl, cancellationToken).ConfigureAwait(false));
+                    : JsonSerializer.Deserialize(
+                        await GetBytesAsync(gameConfigUrl, cancellationToken).ConfigureAwait(false),
+                        EsoUiJsonContext.Default.GameConfigDto);
 
                 feeds = new Feeds(
                     AbsoluteUrlOrNull(game?.ApiFeeds?.FileList) ?? DefaultFileListUrl,
@@ -270,32 +272,32 @@ public sealed class EsoUiCatalog(HttpClient http) : IAddonCatalog
 
     private sealed record Feeds(string FileList, string FileDetails, string CategoryList);
 
-    // ===== ESOUI API payloads (only the fields we use) =====
+    // ===== ESOUI API payloads (only the fields we use; internal for EsoUiJsonContext) =====
 
-    private sealed class GlobalConfigDto
+    internal sealed class GlobalConfigDto
     {
         [JsonPropertyName("GAMES")] public List<GameDto>? Games { get; set; }
     }
 
-    private sealed class GameDto
+    internal sealed class GameDto
     {
         [JsonPropertyName("GameID")] public string? GameId { get; set; }
         [JsonPropertyName("GameConfig")] public string? GameConfig { get; set; }
     }
 
-    private sealed class GameConfigDto
+    internal sealed class GameConfigDto
     {
         [JsonPropertyName("APIFeeds")] public ApiFeedsDto? ApiFeeds { get; set; }
     }
 
-    private sealed class ApiFeedsDto
+    internal sealed class ApiFeedsDto
     {
         [JsonPropertyName("FileList")] public string? FileList { get; set; }
         [JsonPropertyName("FileDetails")] public string? FileDetails { get; set; }
         [JsonPropertyName("CategoryList")] public string? CategoryList { get; set; }
     }
 
-    private sealed class FileListDto
+    internal sealed class FileListDto
     {
         [JsonPropertyName("UID"), JsonConverter(typeof(FlexibleStringConverter))] public string? Id { get; set; }
         [JsonPropertyName("UICATID"), JsonConverter(typeof(FlexibleStringConverter))] public string? CategoryId { get; set; }
@@ -313,13 +315,13 @@ public sealed class EsoUiCatalog(HttpClient http) : IAddonCatalog
         [JsonPropertyName("UICompatibility")] public List<CompatibilityDto>? Compatibility { get; set; }
     }
 
-    private sealed class CompatibilityDto
+    internal sealed class CompatibilityDto
     {
         [JsonPropertyName("version"), JsonConverter(typeof(FlexibleStringConverter))] public string? Version { get; set; }
         [JsonPropertyName("name"), JsonConverter(typeof(FlexibleStringConverter))] public string? Name { get; set; }
     }
 
-    private sealed class CategoryDto
+    internal sealed class CategoryDto
     {
         [JsonPropertyName("UICATID"), JsonConverter(typeof(FlexibleStringConverter))] public string? Id { get; set; }
         [JsonPropertyName("UICATTitle"), JsonConverter(typeof(FlexibleStringConverter))] public string? Title { get; set; }
@@ -327,7 +329,7 @@ public sealed class EsoUiCatalog(HttpClient http) : IAddonCatalog
         [JsonPropertyName("UICATParentIDs"), JsonConverter(typeof(FlexibleStringListConverter))] public List<string>? ParentIds { get; set; }
     }
 
-    private sealed class FileDetailsDto
+    internal sealed class FileDetailsDto
     {
         [JsonPropertyName("UID"), JsonConverter(typeof(FlexibleStringConverter))] public string? Id { get; set; }
         [JsonPropertyName("UIVersion"), JsonConverter(typeof(FlexibleStringConverter))] public string? Version { get; set; }
@@ -340,3 +342,14 @@ public sealed class EsoUiCatalog(HttpClient http) : IAddonCatalog
         [JsonPropertyName("UIPending"), JsonConverter(typeof(FlexibleStringConverter))] public string? Pending { get; set; }
     }
 }
+
+/// <summary>
+/// Source-generated JSON metadata of the ESOUI payloads: no reflection at run time, which Native AOT requires
+/// and which also parses the file list faster at startup.
+/// </summary>
+[JsonSerializable(typeof(EsoUiCatalog.GlobalConfigDto))]
+[JsonSerializable(typeof(EsoUiCatalog.GameConfigDto))]
+[JsonSerializable(typeof(List<EsoUiCatalog.FileListDto>))]
+[JsonSerializable(typeof(List<EsoUiCatalog.CategoryDto>))]
+[JsonSerializable(typeof(List<EsoUiCatalog.FileDetailsDto>))]
+internal sealed partial class EsoUiJsonContext : JsonSerializerContext;

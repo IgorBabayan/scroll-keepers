@@ -17,8 +17,23 @@
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <!-- Needed by Avalonia on Windows (clipboard, drag and drop) when not compiled ahead of time. -->
         <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
-        <!-- Bindings are resolved at runtime, like WPF: templates bind to DataContext of the ancestors. -->
-        <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+        <!--
+          Bindings are compiled (every view declares x:DataType): no reflection at run time, which Native AOT
+          requires, and a misspelled property is a build error instead of an empty control.
+        -->
+        <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+        <!--
+          Native AOT: `dotnet publish -r <rid>` compiles the app to machine code (no JIT at startup: the window
+          opens several times sooner; a far smaller download). `dotnet build`, `dotnet run` and the tests still
+          use the regular runtime; here the property only turns on the trim/AOT analyzers.
+          Publishing needs the platform's native toolchain: the "Desktop development with C++" workload of
+          Visual Studio on Windows, clang and zlib1g-dev on Linux.
+        -->
+        <PublishAot>true</PublishAot>
+        <!-- A trim or AOT warning means code that can fail only in the published app: the publish fails instead. -->
+        <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+        <!-- JSON goes through the source-generated contexts only (StorageJsonContext, EsoUiJsonContext, GitHubJsonContext). -->
+        <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
         <AvaloniaVersion>11.3.23</AvaloniaVersion>
         <!--
           AVLN3001: windows are created by DI with their view model (no public parameterless constructor), so

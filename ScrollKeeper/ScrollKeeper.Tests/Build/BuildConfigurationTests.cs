@@ -6,6 +6,7 @@ namespace ScrollKeeper.Tests.Build;
 /// <summary>
 /// Guards against build warnings coming back (deprecated action runtimes, the AVLN3001 XAML warning) and
 /// against workflows that build for, or run on, anything but the supported platforms: Windows and Linux.
+/// Also keeps the app publishable with Native AOT: compiled bindings, source-generated JSON, native runners.
 /// </summary>
 public sealed partial class BuildConfigurationTests
 {
@@ -31,6 +32,9 @@ public sealed partial class BuildConfigurationTests
 
     [GeneratedRegex(@"^jobs:[ \t]*\r?$", RegexOptions.CultureInvariant | RegexOptions.Multiline)]
     private static partial Regex JobsBlockRegex();
+
+    [GeneratedRegex(@"\bJsonSerializer\s*\.\s*(?:Serialize|Deserialize)\w*\s*<", RegexOptions.CultureInvariant)]
+    private static partial Regex ReflectionJsonCallRegex();
 
     private static string RepositoryRoot([CallerFilePath] string thisFile = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "..", ".."));
@@ -123,6 +127,137 @@ public sealed partial class BuildConfigurationTests
         var project = File.ReadAllText(Path.Combine(RepositoryRoot(), "ScrollKeeper", "ScrollKeeper", "ScrollKeeper.csproj"));
 
         Assert.Matches(@"<NoWarn>[^<]*\bAVLN3001\b[^<]*</NoWarn>", project);
+    }
+
+    // ===== Native AOT =====
+
+    [Theory]
+    [InlineData("<PublishAot>true</PublishAot>")]
+    [InlineData("<IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>")]
+    [InlineData("<AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>")]
+    [InlineData("<JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>")]
+    public void AppProject_IsPublishedWithNativeAot(string setting)
+    {
+        Assert.Contains(setting, File.ReadAllText(AppProjectPath()));
+    }
+
+    public static TheoryData<string> XamlFiles()
+    {
+        var data = new TheoryData<string>();
+        var app = AppFolder();
+        foreach (var file in EnumerateAppFiles("*.axaml"))
+            data.Add(Path.GetRelativePath(app, file).Replace('\\', '/'));
+        return data;
+    }
+
+    /// <summary>Reflection bindings are trimmed away by Native AOT and fail silently: every binding must be compiled.</summary>
+    [Theory]
+    [MemberData(nameof(XamlFiles))]
+    public void Xaml_UsesCompiledBindingsOnly(string xaml)
+    {
+        var text = File.ReadAllText(Path.Combine(AppFolder(), xaml));
+
+        Assert.DoesNotContain("ReflectionBinding", text);
+        Assert.DoesNotContain("x:CompileBindings=\"False\"", text, StringComparison.OrdinalIgnoreCase);
+
+        // A view (x:Class) gets its DataContext from code, so the compiler needs x:DataType to know its type.
+        if (text.Contains("x:Class=") && text.Contains("{Binding"))
+            Assert.Contains("x:DataType=", text);
+    }
+
+    [Fact]
+    public void XamlFiles_AreFound()
+    {
+        var app = AppFolder();
+        var files = EnumerateAppFiles("*.axaml").Select(file => Path.GetRelativePath(app, file).Replace('\\', '/'));
+
+        Assert.Contains("Presentation/Views/MainWindow.axaml", files);
+    }
+
+    /// <summary>
+    /// <c>JsonSerializer.Deserialize&lt;T&gt;(json)</c> needs reflection, which the Native AOT build does not have
+    /// (it throws at run time): JSON must go through a source-generated <c>JsonSerializerContext</c>.
+    /// </summary>
+    [Fact]
+    public void AppSources_UseSourceGeneratedJsonOnly()
+    {
+        var app = AppFolder();
+        var offenders = EnumerateAppFiles("*.cs")
+            .Where(file => ReflectionJsonCallRegex().IsMatch(File.ReadAllText(file)))
+            .Select(file => Path.GetRelativePath(app, file))
+            .ToList();
+
+        Assert.Empty(offenders);
+    }
+
+    [Theory]
+    [InlineData("JsonSerializer.Deserialize<AppSettings>(json)", true)]
+    [InlineData("await JsonSerializer.DeserializeAsync<ReleaseDto>(stream, options)", true)]
+    [InlineData("JsonSerializer . Serialize < Foo >(value)", true)]
+    [InlineData("JsonSerializer.Deserialize(json, StorageJsonContext.Default.AppSettings)", false)]
+    [InlineData("JsonSerializer.Serialize(data, StorageJsonContext.Default.InstallRecordsByFolder)", false)]
+    public void ReflectionJsonCallRegex_FindsOnlyGenericCalls(string code, bool expected)
+    {
+        Assert.Equal(expected, ReflectionJsonCallRegex().IsMatch(code));
+    }
+
+    [Fact]
+    public void ReleaseWorkflow_PublishesNativeAotOnARunnerOfEachPlatform()
+    {
+        var jobs = Jobs(WithoutComments(ReadWorkflow("release-installer.yml")));
+        var linux = jobs["build-linux"];
+        var windows = jobs["build-installer"];
+
+        // Native AOT cannot cross-compile: arm64 is built on an arm64 runner, each rid on its own.
+        Assert.Contains("runs-on: ${{ matrix.runner }}", linux);
+        Assert.Matches(@"rid: linux-x64\s+runner: ubuntu-[\d.]+\s", linux);
+        Assert.Matches(@"rid: linux-arm64\s+runner: ubuntu-[\d.]+-arm\s", linux);
+        Assert.Contains("runs-on: windows-latest", windows);
+
+        // The linker and zlib that ILCompiler needs on Linux.
+        AssertRunsBefore(linux, "clang zlib1g-dev", "dotnet publish");
+
+        foreach (var job in new[] { linux, windows })
+        {
+            // A JIT publish (a property override, a lost <PublishAot>) must fail the run, not ship.
+            Assert.DoesNotContain("PublishAot=false", job, StringComparison.OrdinalIgnoreCase);
+            AssertRunsBefore(job, "dotnet publish", "Verify the native build");
+        }
+
+        AssertRunsBefore(linux, "Verify the native build", "installer/linux/package.sh");
+        AssertRunsBefore(windows, "Verify the native build", "Build installer");
+    }
+
+    /// <summary>Updating over a version that shipped the .NET runtime must not leave its files behind.</summary>
+    [Theory]
+    [InlineData(@"{app}\*.dll")]
+    [InlineData(@"{app}\*.json")]
+    [InlineData(@"{app}\createdump.exe")]
+    public void WindowsInstaller_RemovesTheFilesOfManagedVersions(string pattern)
+    {
+        var script = File.ReadAllText(Path.Combine(RepositoryRoot(), "installer", "ScrollKeeper.iss"));
+
+        var deleteAt = script.IndexOf("[InstallDelete]", StringComparison.Ordinal);
+        var nextSectionAt = script.IndexOf("[Icons]", StringComparison.Ordinal);
+        Assert.True(deleteAt >= 0 && nextSectionAt > deleteAt);
+        Assert.Contains($"Type: files; Name: \"{pattern}\"", script[deleteAt..nextSectionAt]);
+    }
+
+    private static string AppFolder() => Path.Combine(RepositoryRoot(), "ScrollKeeper", "ScrollKeeper");
+
+    private static string AppProjectPath() => Path.Combine(AppFolder(), "ScrollKeeper.csproj");
+
+    /// <summary>Source files of the app, without build output.</summary>
+    private static IEnumerable<string> EnumerateAppFiles(string pattern)
+    {
+        var app = AppFolder();
+        return Directory.EnumerateFiles(app, pattern, SearchOption.AllDirectories)
+            .Where(file =>
+            {
+                var relative = Path.GetRelativePath(app, file).Replace('\\', '/');
+                return !relative.StartsWith("bin/", StringComparison.Ordinal)
+                       && !relative.StartsWith("obj/", StringComparison.Ordinal);
+            });
     }
 
     private static string ReadWorkflow(string workflow) =>

@@ -1,7 +1,7 @@
 ; Inno Setup script for ScrollKeeper.
 ; Built by .github/workflows/release-installer.yml, which passes:
 ;   /DAppVersion=x.y.z  /DSourceDir=<publish folder>  /DOutputDir=<output folder>
-; Local build example (after `dotnet publish ScrollKeeper\ScrollKeeper\ScrollKeeper.csproj -c Release -r win-x64 --self-contained -o publish`):
+; Local build example (after `dotnet publish ScrollKeeper\ScrollKeeper\ScrollKeeper.csproj -c Release -r win-x64 -o publish`; Native AOT, see the project file):
 ;   iscc /DAppVersion=0.1.0 /DSourceDir=..\publish /DOutputDir=..\dist installer\ScrollKeeper.iss
 
 #ifndef AppVersion
@@ -63,6 +63,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
+; Versions before the Native AOT build shipped the .NET runtime as a few hundred files next to ScrollKeeper.exe.
+; Remove them when updating; the native libraries of the new version are copied after this step.
+Type: files; Name: "{app}\*.dll"
+Type: files; Name: "{app}\*.json"
+Type: files; Name: "{app}\createdump.exe"
 ; Remove shortcuts created by older versions under the previous name "ScrollKeeper".
 Type: files; Name: "{autoprograms}\ScrollKeeper.lnk"
 Type: files; Name: "{autodesktop}\ScrollKeeper.lnk"
